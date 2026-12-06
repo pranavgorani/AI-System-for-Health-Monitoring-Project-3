@@ -1,37 +1,39 @@
-import type { Config } from "tailwindcss";
+import type { Config } from 'tailwindcss';
 
 export default {
   content: [
-    "./pages/**/*.{js,ts,jsx,tsx,mdx}",
-    "./components/**/*.{js,ts,jsx,tsx,mdx}",
-    "./app/**/*.{js,ts,jsx,tsx,mdx}",
+    './pages/**/*.{js,ts,jsx,tsx,mdx}',
+    './components/**/*.{js,ts,jsx,tsx,mdx}',
+    './app/**/*.{js,ts,jsx,tsx,mdx}',
   ],
-  darkMode: "class",
   theme: {
     extend: {
       colors: {
-        aerospace: {
-          950: "#06090e",
-          900: "#0b0f19",
-          850: "#0f1624",
-          800: "#141c2e",
-          750: "#1b253b",
-          700: "#24314c",
-          600: "#334155",
-          500: "#64748b",
-          400: "#94a3b8",
-          300: "#cbd5e1",
-          200: "#e2e8f0",
-          100: "#f1f5f9",
-          cyan: "#00f0ff",
-          amber: "#f59e0b",
-          emerald: "#10b981",
-          rose: "#ef4444",
-          blue: "#38bdf8",
+        vitrion: {
+          bg: '#F4F7F6',
+          surface: '#FFFFFF',
+          ink: '#142F36',
+          secondary: '#536B73',
+          teal: '#0D9488',
+          'teal-dark': '#0F766E',
+          ai: '#7865DB',
+          'ai-dark': '#5B46C4',
+          mint: '#DDF5EC',
+          warning: '#E9A23B',
+          'warning-dark': '#9A5B0B',
+          critical: '#DC525D',
+          'critical-dark': '#B4232E',
+          border: '#DCE5E3',
         },
       },
       fontFamily: {
-        mono: ["Consolas", "Courier New", "monospace"],
+        display: ['var(--font-display)', 'system-ui', 'sans-serif'],
+        sans: ['var(--font-sans)', 'system-ui', 'sans-serif'],
+        mono: ['var(--font-mono)', 'ui-monospace', 'SFMono-Regular', 'monospace'],
+      },
+      boxShadow: {
+        ceramic: '0 1px 2px rgba(20, 47, 54, 0.04), 0 8px 24px -8px rgba(20, 47, 54, 0.06)',
+        'ceramic-lg': '0 4px 12px rgba(20, 47, 54, 0.05), 0 20px 44px -16px rgba(20, 47, 54, 0.1)',
       },
     },
   },

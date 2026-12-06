@@ -63,7 +63,6 @@ export function validateSensors(
   // Cross-sensor cylinder metrics
   const egts = [current.egt_1, current.egt_2, current.egt_3, current.egt_4];
   const chts = [current.cht_1, current.cht_2, current.cht_3, current.cht_4];
-  const egtMean = egts.reduce((a, b) => a + b, 0) / 4;
   const chtMean = chts.reduce((a, b) => a + b, 0) / 4;
 
   for (const [key, spec] of Object.entries(CHANNEL_SPECS)) {

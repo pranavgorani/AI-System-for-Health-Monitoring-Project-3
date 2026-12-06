@@ -1,37 +1,50 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import Link from 'next/link';
 import { useAppState } from '@/lib/useAppState';
 import {
   setRole,
   setEngineId,
   toggleSimulation,
-  injectFault,
   clearFault,
+  acknowledgeAlert,
 } from '@/lib/store';
 import { UserRole } from '@/lib/types';
+import { VitrionLogo } from '@/components/ui/VitrionLogo';
 import {
-  Activity,
-  AlertTriangle,
   Play,
   Pause,
   Shield,
   Clock,
   Radio,
-  Zap,
   RotateCcw,
   Sparkles,
+  Search,
+  Bell,
+  Menu,
+  Maximize2,
+  Minimize2,
+  Compass,
 } from 'lucide-react';
-import Link from 'next/link';
 
 interface HeaderProps {
-  onOpenHackathonModal?: () => void;
+  onOpenTour?: () => void;
+  onOpenCommandPalette?: () => void;
+  onOpenNeuralDrawer?: () => void;
+  onToggleMobileMenu?: () => void;
 }
 
-export const Header: React.FC<HeaderProps> = ({ onOpenHackathonModal }) => {
+export const Header: React.FC<HeaderProps> = ({
+  onOpenTour,
+  onOpenCommandPalette,
+  onOpenNeuralDrawer,
+  onToggleMobileMenu,
+}) => {
   const state = useAppState();
-  const [utcTime, setUtcTime] = useState('');
-  const [demoRunning, setDemoRunning] = useState(false);
+  const [utcTime, setUtcTime] = useState('--:--:-- UTC');
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
 
   useEffect(() => {
     const updateTime = () => {
@@ -43,142 +56,235 @@ export const Header: React.FC<HeaderProps> = ({ onOpenHackathonModal }) => {
     return () => clearInterval(timer);
   }, []);
 
-  // Quick 1-Click "RUN DEMO" scenario
-  const handleRunDemo = () => {
-    setDemoRunning(true);
-    // 1. Ensure simulating
-    if (!state.isSimulating) toggleSimulation();
-    // 2. Inject subtle thermal anomaly after short delay
-    setTimeout(() => {
-      injectFault('OVERHEATING', 'Demo Scenario: Coupled thermal increase at high altitude cruise');
-      setDemoRunning(false);
-    }, 1200);
+  const toggleFullscreen = async () => {
+    if (typeof document === 'undefined') return;
+    try {
+      if (!document.fullscreenElement) {
+        await document.documentElement.requestFullscreen();
+        setIsFullscreen(true);
+      } else {
+        await document.exitFullscreen();
+        setIsFullscreen(false);
+      }
+    } catch {
+      // Fullscreen unavailable in restricted context
+    }
   };
 
   const unreadAlerts = state.alerts.filter((a) => !a.acknowledged).length;
 
   return (
-    <header className="sticky top-0 z-40 w-full bg-[#0a0f1d]/95 backdrop-blur border-b border-slate-800 text-xs font-mono text-slate-300 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 shadow-md">
-      {/* Brand & GCS Status */}
-      <div className="flex items-center gap-4">
-        <Link href="/dashboard" className="flex items-center gap-2 font-sans font-black text-sm tracking-wider text-cyan-400 hover:text-cyan-300">
-          <div className="w-6 h-6 rounded bg-cyan-500/20 border border-cyan-400 flex items-center justify-center text-cyan-300 font-bold">
-            A
+    <header className="sticky top-0 z-40 w-full bg-white/95 backdrop-blur border-b border-[#DCE5E3] text-xs text-[#142F36] px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
+      {/* Brand & Bench Link */}
+      <div className="flex items-center gap-3">
+        {onToggleMobileMenu && (
+          <button
+            type="button"
+            onClick={onToggleMobileMenu}
+            className="lg:hidden p-1.5 rounded-lg bg-[#F4F7F6] border border-[#DCE5E3] text-[#142F36]"
+            aria-label="Open navigation menu"
+          >
+            <Menu className="w-4 h-4" />
+          </button>
+        )}
+
+        <Link href="/" className="flex items-center gap-2.5 group">
+          <VitrionLogo size={30} />
+          <div className="leading-tight">
+            <div className="font-display font-bold text-sm tracking-tight text-[#142F36] group-hover:text-[#0D9488] transition">
+              VITRION <span className="text-[#0D9488]">AI</span>
+            </div>
+            <div className="text-[9px] font-mono text-[#536B73] uppercase tracking-wider">
+              VITRION 3.0 · Bench Twin
+            </div>
           </div>
-          <span>AEGIS-TWIN</span>
         </Link>
-        <span className="hidden sm:inline-block px-2 py-0.5 rounded text-[10px] uppercase font-bold tracking-widest bg-amber-500/10 text-amber-400 border border-amber-500/30">
-          Simulated Data
+
+        <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-[#FEF3C7] text-[#9A5B0B] border border-[#E9A23B]/40">
+          Synthetic Telemetry
         </span>
-        <div className="flex items-center gap-1.5 px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/30">
-          <Radio className="w-3 h-3 animate-pulse" />
-          <span className="text-[11px] font-semibold">LINK: CAN 2.0B / ACTIVE</span>
+
+        <div className="hidden xl:flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#DDF5EC] text-[#0F766E] border border-[#0D9488]/25 font-mono text-[10px] font-semibold">
+          <Radio className="w-3 h-3 animate-vitrion-pulse" />
+          <span>{state.isSimulating ? `STREAMING · ${state.simulationRateHz} Hz` : 'PAUSED'}</span>
         </div>
       </div>
 
-      {/* Target Identifiers */}
-      <div className="hidden lg:flex items-center gap-4 text-[11px] text-slate-400">
-        <div>
-          <span className="text-slate-500">ENGINE:</span>{' '}
+      {/* Bench Target Selectors */}
+      <div className="hidden xl:flex items-center gap-3 text-[11px] font-mono text-[#536B73]">
+        <label className="flex items-center gap-1.5">
+          <span>UNIT:</span>
           <select
-            aria-label="Target Engine ID"
+            aria-label="Target Test Bench Unit"
             value={state.engineId}
             onChange={(e) => setEngineId(e.target.value)}
-            className="bg-slate-900 border border-slate-700 text-cyan-300 rounded px-1.5 py-0.5 font-bold focus:outline-none"
+            className="bg-[#F4F7F6] border border-[#DCE5E3] text-[#142F36] rounded-md px-2 py-1 font-semibold focus:outline-none focus:border-[#0D9488]"
           >
-            <option value="AEGIS-ENG-001">AEGIS-ENG-001 (Port)</option>
-            <option value="AEGIS-ENG-002">AEGIS-ENG-002 (Starboard)</option>
-            <option value="AEGIS-ENG-003">AEGIS-ENG-003 (Bench Test)</option>
+            <option value="VITRION-TB-01">VITRION-TB-01 (Cell A)</option>
+            <option value="VITRION-TB-02">VITRION-TB-02 (Cell B)</option>
+            <option value="VITRION-TB-03">VITRION-TB-03 (Dyno Rig)</option>
           </select>
-        </div>
-        <div>
-          <span className="text-slate-500">UAV:</span>{' '}
-          <span className="text-slate-200 font-semibold">{state.uavId}</span>
-        </div>
-        <div>
-          <span className="text-slate-500">MISSION:</span>{' '}
-          <span className="text-slate-200 font-semibold">{state.missionId}</span>
-        </div>
+        </label>
+        <span>
+          BENCH: <strong className="text-[#142F36]">{state.uavId}</strong>
+        </span>
       </div>
 
-      {/* Clock, Alerts & Demo Actions */}
-      <div className="flex items-center gap-3">
-        <div className="hidden md:flex items-center gap-1 text-slate-400">
-          <Clock className="w-3.5 h-3.5 text-slate-500" />
-          <span>{utcTime || '12:00:00 UTC'}</span>
+      {/* Controls & Utilities */}
+      <div className="flex items-center gap-2">
+        <div className="hidden md:flex items-center gap-1 font-mono text-[11px] text-[#536B73] mr-1">
+          <Clock className="w-3.5 h-3.5" />
+          <span>{utcTime}</span>
         </div>
 
-        {/* Simulation Play/Pause */}
+        {onOpenCommandPalette && (
+          <button
+            type="button"
+            onClick={onOpenCommandPalette}
+            className="px-2.5 py-1.5 rounded-lg bg-[#F4F7F6] hover:bg-[#EAF0EE] border border-[#DCE5E3] text-[#536B73] hover:text-[#142F36] flex items-center gap-2 text-[11px] font-mono transition"
+            title="Search Modules & Actions (Ctrl+K)"
+          >
+            <Search className="w-3.5 h-3.5 text-[#0D9488]" />
+            <span className="hidden sm:inline">Search</span>
+            <kbd className="hidden md:inline px-1.5 py-0.5 text-[9px] bg-white border border-[#DCE5E3] rounded">
+              Ctrl+K
+            </kbd>
+          </button>
+        )}
+
         <button
+          type="button"
           onClick={toggleSimulation}
-          className={`px-2 py-1 rounded flex items-center gap-1.5 text-[11px] font-semibold border transition ${
+          className={`px-2.5 py-1.5 rounded-lg flex items-center gap-1.5 text-[11px] font-mono font-semibold border transition ${
             state.isSimulating
-              ? 'bg-slate-800 text-cyan-400 border-cyan-500/40 hover:bg-slate-700'
-              : 'bg-amber-950/40 text-amber-300 border-amber-500/40 hover:bg-amber-900/40'
+              ? 'bg-[#DDF5EC] text-[#0F766E] border-[#0D9488]/30 hover:bg-[#cceee1]'
+              : 'bg-[#FEF3C7] text-[#9A5B0B] border-[#E9A23B]/40'
           }`}
-          title="Toggle Real-Time Telemetry Simulation"
+          title="Pause or Resume Synthetic Simulation"
         >
           {state.isSimulating ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
-          <span>{state.isSimulating ? 'STREAMING' : 'PAUSED'}</span>
+          <span className="hidden sm:inline">{state.isSimulating ? 'Live' : 'Paused'}</span>
         </button>
 
-        {/* Quick RUN DEMO Button */}
-        <button
-          onClick={handleRunDemo}
-          disabled={demoRunning}
-          className="px-2.5 py-1 rounded flex items-center gap-1 text-[11px] font-bold bg-gradient-to-r from-cyan-600 to-blue-600 text-white hover:from-cyan-500 hover:to-blue-500 shadow border border-cyan-400/40"
-          title="Trigger Automated Demonstration Scenario"
-        >
-          <Zap className="w-3 h-3" />
-          <span>{demoRunning ? 'INJECTING...' : 'RUN DEMO'}</span>
-        </button>
-
-        {/* Hackathon Presentation Tour */}
-        {onOpenHackathonModal && (
-          <button
-            onClick={onOpenHackathonModal}
-            className="px-2.5 py-1 rounded flex items-center gap-1 text-[11px] font-bold bg-indigo-950/60 text-indigo-300 border border-indigo-500/40 hover:bg-indigo-900/60"
-            title="Launch 6-Step Guided Hackathon Presentation Tour"
-          >
-            <Sparkles className="w-3 h-3 text-indigo-400" />
-            <span className="hidden sm:inline">HACKATHON TOUR</span>
-          </button>
-        )}
-
-        {/* Active Fault Badge & Clear */}
         {state.activeFault.type !== 'NONE' && (
           <button
+            type="button"
             onClick={clearFault}
-            className="px-2 py-1 rounded flex items-center gap-1 text-[10px] font-bold bg-rose-500/20 text-rose-300 border border-rose-500/50 hover:bg-rose-500/30 animate-pulse"
-            title="Active Fault Triggered. Click to Clear."
+            className="px-2.5 py-1.5 rounded-lg flex items-center gap-1 text-[11px] font-mono font-semibold bg-[#FEE2E2] text-[#B4232E] border border-[#DC525D]/40 hover:bg-[#fecaca] transition"
+            title="Clear Active Synthetic Fault"
           >
-            <RotateCcw className="w-2.5 h-2.5" />
-            <span>CLEAR FAULT</span>
+            <RotateCcw className="w-3 h-3" />
+            <span className="hidden sm:inline">Clear Fault</span>
           </button>
         )}
 
-        {/* Alerts Badge */}
-        <Link
-          href="/alerts"
-          className="relative p-1.5 rounded bg-slate-900 border border-slate-700 hover:border-slate-600 text-slate-300"
-          title="View Alerts Center"
-        >
-          <AlertTriangle className="w-3.5 h-3.5 text-amber-400" />
-          {unreadAlerts > 0 && (
-            <span className="absolute -top-1.5 -right-1.5 px-1 py-0.2 bg-rose-600 text-white rounded-full text-[9px] font-black">
-              {unreadAlerts}
-            </span>
+        {onOpenNeuralDrawer && (
+          <button
+            type="button"
+            onClick={onOpenNeuralDrawer}
+            className="px-2.5 py-1.5 rounded-lg flex items-center gap-1.5 text-[11px] font-semibold bg-[#EDE9FE] text-[#5B46C4] border border-[#7865DB]/30 hover:bg-[#ddd6fe] transition"
+            title="Open VITRION Neural AI Drawer"
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Neural AI</span>
+          </button>
+        )}
+
+        {onOpenTour && (
+          <button
+            type="button"
+            onClick={onOpenTour}
+            className="hidden md:flex px-2.5 py-1.5 rounded-lg items-center gap-1 text-[11px] font-medium bg-white border border-[#DCE5E3] text-[#142F36] hover:border-[#0D9488]/50 transition"
+            title="Launch Guided Platform Tour"
+          >
+            <Compass className="w-3.5 h-3.5 text-[#0D9488]" />
+            <span>Tour</span>
+          </button>
+        )}
+
+        {/* Notifications Popover */}
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() => setNotifOpen(!notifOpen)}
+            className="relative p-1.5 rounded-lg bg-[#F4F7F6] border border-[#DCE5E3] hover:border-[#0D9488]/40 text-[#142F36]"
+            aria-label="Notifications"
+          >
+            <Bell className="w-4 h-4 text-[#536B73]" />
+            {unreadAlerts > 0 && (
+              <span className="absolute -top-1.5 -right-1.5 px-1 min-w-[16px] text-center bg-[#DC525D] text-white rounded-full text-[9px] font-mono font-bold">
+                {unreadAlerts}
+              </span>
+            )}
+          </button>
+
+          {notifOpen && (
+            <div className="absolute right-0 mt-2 w-80 bg-white border border-[#DCE5E3] rounded-xl shadow-ceramic-lg z-50 overflow-hidden">
+              <div className="px-3.5 py-2.5 bg-[#F4F7F6] border-b border-[#DCE5E3] flex items-center justify-between">
+                <span className="text-xs font-display font-bold text-[#142F36]">
+                  Event Notifications ({unreadAlerts} unread)
+                </span>
+                <Link
+                  href="/alerts"
+                  onClick={() => setNotifOpen(false)}
+                  className="text-[11px] font-mono text-[#0F766E] hover:underline"
+                >
+                  View All
+                </Link>
+              </div>
+              <div className="max-h-64 overflow-y-auto divide-y divide-[#DCE5E3]/70">
+                {state.alerts.slice(0, 5).map((a) => (
+                  <div key={a.id} className="p-3 text-xs space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span
+                        className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded ${
+                          a.severity === 'CRITICAL'
+                            ? 'bg-[#FEE2E2] text-[#B4232E]'
+                            : a.severity === 'WARNING'
+                            ? 'bg-[#FEF3C7] text-[#9A5B0B]'
+                            : 'bg-[#DDF5EC] text-[#0F766E]'
+                        }`}
+                      >
+                        {a.severity}
+                      </span>
+                      {!a.acknowledged && (
+                        <button
+                          type="button"
+                          onClick={() => acknowledgeAlert(a.id)}
+                          className="text-[10px] font-mono text-[#0F766E] hover:underline"
+                        >
+                          Acknowledge
+                        </button>
+                      )}
+                    </div>
+                    <div className="font-medium text-[#142F36]">{a.description}</div>
+                    <div className="text-[10px] font-mono text-[#536B73]">{a.subsystem}</div>
+                  </div>
+                ))}
+              </div>
+            </div>
           )}
-        </Link>
+        </div>
+
+        {/* Fullscreen Presentation Toggle */}
+        <button
+          type="button"
+          onClick={toggleFullscreen}
+          className="hidden sm:flex p-1.5 rounded-lg bg-[#F4F7F6] border border-[#DCE5E3] text-[#536B73] hover:text-[#142F36]"
+          title="Toggle Presentation Fullscreen"
+          aria-label="Toggle Fullscreen"
+        >
+          {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+        </button>
 
         {/* Role Selector */}
-        <div className="flex items-center gap-1 bg-slate-900/90 border border-slate-700 rounded px-2 py-0.5">
-          <Shield className="w-3 h-3 text-cyan-400" />
+        <div className="hidden sm:flex items-center gap-1 bg-[#F4F7F6] border border-[#DCE5E3] rounded-lg px-2 py-1">
+          <Shield className="w-3.5 h-3.5 text-[#0D9488]" />
           <select
-            aria-label="User Role"
+            aria-label="Demo Role Profile"
             value={state.userRole}
             onChange={(e) => setRole(e.target.value as UserRole)}
-            className="bg-transparent text-[10px] font-bold text-slate-300 focus:outline-none cursor-pointer"
+            className="bg-transparent text-[10px] font-mono font-bold text-[#142F36] focus:outline-none cursor-pointer"
           >
             <option value="ADMIN">ADMIN</option>
             <option value="OPERATOR">OPERATOR</option>

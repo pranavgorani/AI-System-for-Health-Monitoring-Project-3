@@ -118,7 +118,7 @@ export function detectAnomalies(
 
   // 4. Raw Anomaly Score via Sigmoid Mapping
   const rawScore = 1 - Math.exp(-0.32 * totalWeightedZ);
-  let instantScore = Math.round(Math.min(0.99, Math.max(0.06, rawScore)) * 100) / 100;
+  const instantScore = Math.round(Math.min(0.99, Math.max(0.06, rawScore)) * 100) / 100;
 
   // 5. Multi-sample Persistence Filter (Prevents Single-Sample Noise Spikes)
   const isInstantAbnormal = instantScore >= 0.38;

@@ -1,293 +1,423 @@
 'use client';
 
-import React from 'react';
+import React, { useState, useMemo } from 'react';
 import { useAppState } from '@/lib/useAppState';
+import { toggleSimulation, saveChartComparison, removeChartComparison } from '@/lib/store';
+import {
+  ResponsiveContainer,
+  LineChart,
+  Line,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  Legend,
+} from 'recharts';
 import {
   Activity,
-  Flame,
-  Gauge,
-  Zap,
-  Wind,
-  Droplets,
+  Search,
+  Pause,
+  Play,
+  Download,
   ShieldCheck,
-  AlertTriangle,
-  Radio,
-  CheckCircle2,
-  Info,
+  GitCompare,
+  ChevronDown,
+  ChevronUp,
+  Bookmark,
+  Trash2,
 } from 'lucide-react';
-import { PARAMETER_UNITS } from '@/lib/types';
 
-export default function RealTimeTelemetryPage() {
+interface TelemetryChannelMeta {
+  key: string;
+  name: string;
+  subsystem: 'Combustion' | 'Thermal' | 'Lubrication' | 'Fuel' | 'Mechanical' | 'Electrical' | 'Environment';
+  unit: string;
+  nominal: string;
+  getValue: (t: ReturnType<typeof useAppState>['currentTelemetry']) => number;
+  isWarn?: (v: number) => boolean;
+  isCrit?: (v: number) => boolean;
+}
+
+const CHANNELS: TelemetryChannelMeta[] = [
+  { key: 'rpm', name: 'Crankshaft Speed', subsystem: 'Mechanical', unit: 'RPM', nominal: '1650 – 5650', getValue: (t) => t.rpm, isWarn: (v) => v > 5700 },
+  { key: 'throttle', name: 'Throttle Command', subsystem: 'Mechanical', unit: '%', nominal: '0 – 100', getValue: (t) => t.throttle },
+  { key: 'engine_load', name: 'Calculated Torque Load', subsystem: 'Mechanical', unit: '%', nominal: '20 – 95', getValue: (t) => t.engine_load },
+  { key: 'manifold_pressure', name: 'Manifold Boost Pressure', subsystem: 'Combustion', unit: 'hPa', nominal: '700 – 1400', getValue: (t) => t.manifold_pressure },
+  { key: 'cht_1', name: 'Cylinder 1 CHT', subsystem: 'Thermal', unit: '°C', nominal: '< 145', getValue: (t) => t.cht_1, isWarn: (v) => v > 145 },
+  { key: 'cht_2', name: 'Cylinder 2 CHT', subsystem: 'Thermal', unit: '°C', nominal: '< 145', getValue: (t) => t.cht_2, isWarn: (v) => v > 145 },
+  { key: 'cht_3', name: 'Cylinder 3 CHT', subsystem: 'Thermal', unit: '°C', nominal: '< 145', getValue: (t) => t.cht_3, isWarn: (v) => v > 145 },
+  { key: 'cht_4', name: 'Cylinder 4 CHT', subsystem: 'Thermal', unit: '°C', nominal: '< 145', getValue: (t) => t.cht_4, isWarn: (v) => v > 145 },
+  { key: 'cht_avg', name: 'Average CHT', subsystem: 'Thermal', unit: '°C', nominal: '< 140', getValue: (t) => t.cht_avg, isWarn: (v) => v > 140 },
+  { key: 'egt_1', name: 'Cylinder 1 EGT', subsystem: 'Combustion', unit: '°C', nominal: '< 850', getValue: (t) => t.egt_1, isWarn: (v) => v > 850 },
+  { key: 'egt_2', name: 'Cylinder 2 EGT', subsystem: 'Combustion', unit: '°C', nominal: '< 850', getValue: (t) => t.egt_2, isWarn: (v) => v > 850 },
+  { key: 'egt_3', name: 'Cylinder 3 EGT', subsystem: 'Combustion', unit: '°C', nominal: '< 850', getValue: (t) => t.egt_3, isWarn: (v) => v > 850 },
+  { key: 'egt_4', name: 'Cylinder 4 EGT', subsystem: 'Combustion', unit: '°C', nominal: '< 850', getValue: (t) => t.egt_4, isWarn: (v) => v > 850 },
+  { key: 'egt_avg', name: 'Average EGT', subsystem: 'Combustion', unit: '°C', nominal: '< 850', getValue: (t) => t.egt_avg, isWarn: (v) => v > 850 },
+  { key: 'oil_pressure', name: 'Oil Gallery Pressure', subsystem: 'Lubrication', unit: 'bar', nominal: '2.2 – 5.5', getValue: (t) => t.oil_pressure, isCrit: (v) => v < 2.0 },
+  { key: 'oil_temperature', name: 'Sump Oil Temperature', subsystem: 'Lubrication', unit: '°C', nominal: '70 – 115', getValue: (t) => t.oil_temperature, isWarn: (v) => v > 118 },
+  { key: 'fuel_flow', name: 'Fuel Mass Flow', subsystem: 'Fuel', unit: 'L/h', nominal: '10 – 32', getValue: (t) => t.fuel_flow },
+  { key: 'fuel_level', name: 'Bench Fuel Reserve', subsystem: 'Fuel', unit: 'L', nominal: '0 – 120', getValue: (t) => t.fuel_level },
+  { key: 'injection_timing', name: 'Injection Timing', subsystem: 'Fuel', unit: '°BTDC', nominal: '22 – 26', getValue: (t) => t.injection_timing },
+  { key: 'vibration_rms', name: 'Crankcase Vibration RMS', subsystem: 'Mechanical', unit: 'mm/s', nominal: '< 4.5', getValue: (t) => t.vibration_rms, isWarn: (v) => v > 4.5, isCrit: (v) => v > 6.5 },
+  { key: 'vibration_peak', name: 'Peak Shock Vibration', subsystem: 'Mechanical', unit: 'mm/s', nominal: '< 6.5', getValue: (t) => t.vibration_peak, isWarn: (v) => v > 6.5 },
+  { key: 'battery_voltage', name: '28V DC Bus Voltage', subsystem: 'Electrical', unit: 'V', nominal: '26.0 – 29.0', getValue: (t) => t.battery_voltage, isWarn: (v) => v < 24.5 },
+  { key: 'alternator_current', name: 'Alternator Current', subsystem: 'Electrical', unit: 'A', nominal: '15 – 50', getValue: (t) => t.alternator_current },
+  { key: 'altitude', name: 'Simulated Pressure Alt', subsystem: 'Environment', unit: 'ft', nominal: '0 – 25,000', getValue: (t) => t.altitude },
+  { key: 'ambient_temperature', name: 'Static Air Temp', subsystem: 'Environment', unit: '°C', nominal: '-40 – +50', getValue: (t) => t.ambient_temperature },
+  { key: 'efficiency', name: 'Thermal Efficiency', subsystem: 'Combustion', unit: '%', nominal: '28 – 36', getValue: (t) => t.efficiency, isWarn: (v) => v < 26 },
+];
+
+export default function PulseTelemetryPage() {
   const state = useAppState();
   const t = state.currentTelemetry;
   const sensor = state.sensorReport;
 
-  const parameters = [
-    { name: 'Engine Speed (RPM)', key: 'rpm', val: `${t.rpm} RPM`, nominal: '4600 – 5500', status: t.rpm > 5700 ? 'WARN' : 'NOMINAL' },
-    { name: 'Throttle Command', key: 'throttle', val: `${t.throttle}%`, nominal: '0 – 100%', status: 'NOMINAL' },
-    { name: 'Calculated Engine Load', key: 'engine_load', val: `${t.engine_load}%`, nominal: '20 – 95%', status: 'NOMINAL' },
-    { name: 'Manifold Air Pressure', key: 'manifold_pressure', val: `${t.manifold_pressure} hPa`, nominal: '700 – 1400 hPa', status: 'NOMINAL' },
-    { name: 'Cylinder 1 CHT', key: 'cht_1', val: `${t.cht_1} °C`, nominal: '< 145 °C', status: t.cht_1 > 145 ? 'WARN' : 'NOMINAL' },
-    { name: 'Cylinder 2 CHT', key: 'cht_2', val: `${t.cht_2} °C`, nominal: '< 145 °C', status: t.cht_2 > 145 ? 'WARN' : 'NOMINAL' },
-    { name: 'Cylinder 3 CHT', key: 'cht_3', val: `${t.cht_3} °C`, nominal: '< 145 °C', status: t.cht_3 > 145 ? 'WARN' : 'NOMINAL' },
-    { name: 'Cylinder 4 CHT', key: 'cht_4', val: `${t.cht_4} °C`, nominal: '< 145 °C', status: t.cht_4 > 145 ? 'WARN' : 'NOMINAL' },
-    { name: 'Cylinder 1 EGT', key: 'egt_1', val: `${t.egt_1} °C`, nominal: '< 850 °C', status: t.egt_1 > 850 ? 'WARN' : 'NOMINAL' },
-    { name: 'Cylinder 2 EGT', key: 'egt_2', val: `${t.egt_2} °C`, nominal: '< 850 °C', status: t.egt_2 > 850 ? 'WARN' : 'NOMINAL' },
-    { name: 'Cylinder 3 EGT', key: 'egt_3', val: `${t.egt_3} °C`, nominal: '< 850 °C', status: t.egt_3 > 850 ? 'WARN' : 'NOMINAL' },
-    { name: 'Cylinder 4 EGT', key: 'egt_4', val: `${t.egt_4} °C`, nominal: '< 850 °C', status: t.egt_4 > 850 ? 'WARN' : 'NOMINAL' },
-    { name: 'Engine Oil Pressure', key: 'oil_pressure', val: `${t.oil_pressure} bar`, nominal: '2.5 – 5.0 bar', status: t.oil_pressure < 2.0 ? 'CRIT' : 'NOMINAL' },
-    { name: 'Engine Oil Temperature', key: 'oil_temperature', val: `${t.oil_temperature} °C`, nominal: '70 – 115 °C', status: t.oil_temperature > 120 ? 'WARN' : 'NOMINAL' },
-    { name: 'Fuel Flow Rate', key: 'fuel_flow', val: `${t.fuel_flow} L/h`, nominal: '12 – 30 L/h', status: 'NOMINAL' },
-    { name: 'Fuel Tank Remaining', key: 'fuel_level', val: `${t.fuel_level} L`, nominal: '0 – 120 L', status: 'NOMINAL' },
-    { name: 'Vibration RMS', key: 'vibration_rms', val: `${t.vibration_rms} mm/s`, nominal: '< 4.5 mm/s', status: t.vibration_rms > 5.0 ? 'WARN' : 'NOMINAL' },
-    { name: 'Vibration Peak', key: 'vibration_peak', val: `${t.vibration_peak} mm/s`, nominal: '< 6.5 mm/s', status: 'NOMINAL' },
-    { name: 'Injection Timing', key: 'injection_timing', val: `${t.injection_timing} °BTDC`, nominal: '22 – 26 °BTDC', status: 'NOMINAL' },
-    { name: 'FADEC Bus Voltage', key: 'battery_voltage', val: `${t.battery_voltage} V`, nominal: '26.0 – 29.0 V', status: t.battery_voltage < 24.5 ? 'WARN' : 'NOMINAL' },
-    { name: 'Alternator Current', key: 'alternator_current', val: `${t.alternator_current} A`, nominal: '15 – 50 A', status: 'NOMINAL' },
-    { name: 'Operating Hours', key: 'engine_hours', val: `${t.engine_hours} hrs`, nominal: 'TBO 1500 hrs', status: 'NOMINAL' },
-    { name: 'Flight Altitude', key: 'altitude', val: `${t.altitude} ft`, nominal: '0 – 25,000 ft', status: 'NOMINAL' },
-    { name: 'Ambient Air Temp', key: 'ambient_temperature', val: `${t.ambient_temperature} °C`, nominal: '-40 to +50 °C', status: 'NOMINAL' },
-    { name: 'Ambient Pressure', key: 'ambient_pressure', val: `${t.ambient_pressure} hPa`, nominal: '400 – 1013 hPa', status: 'NOMINAL' },
-    { name: 'Conversion Efficiency', key: 'efficiency', val: `${t.efficiency}%`, nominal: '28 – 36%', status: 'NOMINAL' },
-  ];
+  const [search, setSearch] = useState('');
+  const [subsystem, setSubsystem] = useState<string>('ALL');
+  const [zoomFrames, setZoomFrames] = useState<number>(60);
+  const [expandedKey, setExpandedKey] = useState<string | null>('egt_3');
+  const [primaryCh, setPrimaryCh] = useState<string>('egt_3');
+  const [secondaryCh, setSecondaryCh] = useState<string>('fuel_flow');
 
-  const channelHealthList = sensor ? Object.values(sensor.channels) : [];
+  const filteredChannels = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return CHANNELS.filter((ch) => {
+      const matchSub = subsystem === 'ALL' || ch.subsystem === subsystem;
+      const matchSearch =
+        !q || ch.name.toLowerCase().includes(q) || ch.key.toLowerCase().includes(q);
+      return matchSub && matchSearch;
+    });
+  }, [search, subsystem]);
+
+  const chartData = useMemo(() => {
+    return state.telemetryHistory.slice(-zoomFrames).map((frame, i) => ({
+      time: frame.timestamp ? frame.timestamp.slice(11, 19) : `F-${i}`,
+      ...frame,
+    }));
+  }, [state.telemetryHistory, zoomFrames]);
+
+  const exportCsv = () => {
+    const headers = ['timestamp', ...CHANNELS.map((c) => c.key), 'source_type', 'validation_status'];
+    const rows = state.telemetryHistory.map((row) =>
+      headers
+        .map((hKey) => (row as unknown as Record<string, unknown>)[hKey] ?? '')
+        .join(',')
+    );
+    const csv = [headers.join(','), ...rows].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `vitrion-pulse-telemetry-${state.engineId}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="p-4 rounded-xl bg-[#0c1220] border border-slate-800 flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-lg font-bold text-white tracking-wide flex items-center gap-2">
-            <Activity className="w-5 h-5 text-cyan-400" />
-            <span>REAL-TIME TELEMETRY & SENSOR-HEALTH VALIDATION LAYER</span>
-          </h1>
-          <p className="text-xs text-slate-400 mt-1">
-            Pre-flight transducer validation, signal quality analysis, rate-of-change limits, and frozen/drift classification.
-          </p>
+      <div className="vitrion-card p-5 flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-3.5">
+          <div className="p-2.5 rounded-xl bg-[#DDF5EC] border border-[#0D9488]/25 text-[#0F766E]">
+            <Activity className="w-6 h-6" />
+          </div>
+          <div>
+            <h1 className="font-display text-xl font-bold text-[#142F36]">
+              Pulse Intelligence — 26-Channel Telemetry
+            </h1>
+            <p className="text-xs text-[#536B73]">
+              Bounded {state.telemetryHistory.length}-frame buffer · Source:{' '}
+              <strong className="text-[#142F36]">{t.source_type}</strong> · Validation:{' '}
+              <strong className="text-[#0F766E]">{t.validation_status}</strong> · {t.timestamp.slice(11, 19)} UTC
+            </p>
+          </div>
         </div>
-        <div className="flex items-center gap-2 text-xs font-mono">
-          <span className="px-3 py-1 rounded bg-slate-900 border border-slate-700 text-slate-300">
-            RATE: <strong className="text-cyan-400">1000 ms (1 Hz)</strong>
-          </span>
-          <span className="px-3 py-1 rounded bg-slate-900 border border-slate-700 text-slate-300">
-            FRAME ID: <strong className="text-white">{t.can_frame_id}</strong>
-          </span>
+
+        <div className="flex flex-wrap items-center gap-2 text-xs font-mono">
+          <button
+            type="button"
+            onClick={toggleSimulation}
+            className={`px-3 py-1.5 rounded-lg font-semibold border flex items-center gap-1.5 transition ${
+              state.isSimulating
+                ? 'bg-[#DDF5EC] text-[#0F766E] border-[#0D9488]/30'
+                : 'bg-[#FEF3C7] text-[#9A5B0B] border-[#E9A23B]/40'
+            }`}
+          >
+            {state.isSimulating ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+            <span>{state.isSimulating ? 'Pause Stream' : 'Resume Stream'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={exportCsv}
+            className="px-3 py-1.5 rounded-lg font-semibold bg-[#142F36] hover:bg-[#0F766E] text-white flex items-center gap-1.5 transition"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>Export CSV</span>
+          </button>
         </div>
       </div>
 
-      {/* Sensor-Health Summary Matrix */}
-      {sensor && (
-        <div className="aerospace-panel p-5 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-3">
-            <div className="flex items-center gap-2">
-              <ShieldCheck className="w-5 h-5 text-cyan-400" />
-              <h3 className="text-xs font-mono font-bold text-white uppercase">
-                SENSOR-QUALITY VALIDATION SUMMARY (PRE-DIAGNOSTIC LAYER)
-              </h3>
-            </div>
-            <div className="flex items-center gap-2 text-xs font-mono">
-              <span className="text-slate-400">ABNORMALITY CLASSIFICATION:</span>
-              <span className={`px-2 py-0.5 rounded font-bold ${
-                sensor.anomalyClassification === 'SENSOR_ANOMALY'
-                  ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
-                  : sensor.anomalyClassification === 'COMM_ANOMALY'
-                  ? 'bg-rose-500/20 text-rose-300 border border-rose-500/40'
-                  : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
-              }`}>
-                {sensor.anomalyClassification}
-              </span>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs font-mono">
-            <div className="bg-slate-900/80 p-3 rounded-lg border border-slate-800">
-              <span className="text-slate-400 text-[10px] block uppercase">Overall Sensor Confidence</span>
-              <div className="text-2xl font-bold text-cyan-300">{sensor.overallSensorConfidence}%</div>
-              <span className="text-[10px] text-slate-500">Cross-channel average</span>
-            </div>
-
-            <div className="bg-slate-900/80 p-3 rounded-lg border border-slate-800">
-              <span className="text-slate-400 text-[10px] block uppercase">Healthy Channels</span>
-              <div className="text-2xl font-bold text-emerald-400">{sensor.validChannelCount}</div>
-              <span className="text-[10px] text-slate-500">In physical range & rate</span>
-            </div>
-
-            <div className="bg-slate-900/80 p-3 rounded-lg border border-slate-800">
-              <span className="text-slate-400 text-[10px] block uppercase">Suspect / Drift Channels</span>
-              <div className={`text-2xl font-bold ${sensor.suspectChannelCount > 0 ? 'text-amber-400' : 'text-slate-400'}`}>
-                {sensor.suspectChannelCount}
-              </div>
-              <span className="text-[10px] text-slate-500">Plausibility conflict</span>
-            </div>
-
-            <div className="bg-slate-900/80 p-3 rounded-lg border border-slate-800">
-              <span className="text-slate-400 text-[10px] block uppercase">Failed / Frozen Channels</span>
-              <div className={`text-2xl font-bold ${sensor.failedChannelCount > 0 ? 'text-rose-400' : 'text-slate-400'}`}>
-                {sensor.failedChannelCount}
-              </div>
-              <span className="text-[10px] text-slate-500">Dropout or zero entropy</span>
-            </div>
+      {/* Sensor-Quality Overview Strip */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs font-mono">
+        <div className="vitrion-card p-3.5">
+          <div className="text-[10px] text-[#536B73] uppercase">Overall Sensor Quality</div>
+          <div className="text-2xl font-bold text-[#0F766E] mt-0.5">{sensor.overallSensorConfidence}%</div>
+        </div>
+        <div className="vitrion-card p-3.5">
+          <div className="text-[10px] text-[#536B73] uppercase">Healthy Channels</div>
+          <div className="text-2xl font-bold text-[#142F36] mt-0.5">{sensor.validChannelCount}</div>
+        </div>
+        <div className="vitrion-card p-3.5">
+          <div className="text-[10px] text-[#536B73] uppercase">Suspect / Drift</div>
+          <div className={`text-2xl font-bold mt-0.5 ${sensor.suspectChannelCount > 0 ? 'text-[#9A5B0B]' : 'text-[#536B73]'}`}>
+            {sensor.suspectChannelCount}
           </div>
         </div>
-      )}
+        <div className="vitrion-card p-3.5">
+          <div className="text-[10px] text-[#536B73] uppercase">Missing / Frozen</div>
+          <div className={`text-2xl font-bold mt-0.5 ${sensor.failedChannelCount > 0 ? 'text-[#B4232E]' : 'text-[#536B73]'}`}>
+            {sensor.failedChannelCount}
+          </div>
+        </div>
+      </div>
 
-      {/* 4-Cylinder Thermal Balance Visualization */}
-      <div className="aerospace-panel p-4 space-y-4">
-        <h3 className="text-xs font-mono font-bold text-slate-300 uppercase">
-          CYLINDER INDIVIDUAL THERMAL BALANCE (4-CYLINDER OPPOSED ARCHITECTURE)
-        </h3>
+      {/* Interactive Dual-Channel Comparison + Timeline Zoom */}
+      <div className="vitrion-card p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <GitCompare className="w-4 h-4 text-[#5B46C4]" />
+            <h2 className="font-display text-sm font-bold text-[#142F36]">
+              Channel Comparison & Timeline Zoom
+            </h2>
+          </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {[
-            { cyl: 1, cht: t.cht_1, egt: t.egt_1 },
-            { cyl: 2, cht: t.cht_2, egt: t.egt_2 },
-            { cyl: 3, cht: t.cht_3, egt: t.egt_3 },
-            { cyl: 4, cht: t.cht_4, egt: t.egt_4 },
-          ].map((c) => {
-            const isCyl3Imbalanced = c.cyl === 3 && Math.abs(c.egt - t.egt_avg) > 35;
-            return (
+          <div className="flex flex-wrap items-center gap-2 text-xs font-mono">
+            <select
+              aria-label="Primary comparison channel"
+              value={primaryCh}
+              onChange={(e) => setPrimaryCh(e.target.value)}
+              className="px-2.5 py-1.5 rounded-lg bg-[#F4F7F6] border border-[#DCE5E3] text-[#142F36]"
+            >
+              {CHANNELS.map((c) => (
+                <option key={c.key} value={c.key}>{c.name} ({c.unit})</option>
+              ))}
+            </select>
+            <span className="text-[#536B73]">vs</span>
+            <select
+              aria-label="Secondary comparison channel"
+              value={secondaryCh}
+              onChange={(e) => setSecondaryCh(e.target.value)}
+              className="px-2.5 py-1.5 rounded-lg bg-[#F4F7F6] border border-[#DCE5E3] text-[#142F36]"
+            >
+              {CHANNELS.map((c) => (
+                <option key={c.key} value={c.key}>{c.name} ({c.unit})</option>
+              ))}
+            </select>
+
+            <div className="flex items-center gap-1 bg-[#F4F7F6] border border-[#DCE5E3] rounded-lg p-0.5">
+              {[20, 60, 120, 180].map((z) => (
+                <button
+                  key={z}
+                  type="button"
+                  onClick={() => setZoomFrames(z)}
+                  className={`px-2 py-1 rounded text-[10px] font-bold ${
+                    zoomFrames === z ? 'bg-white text-[#0F766E] shadow-sm' : 'text-[#536B73]'
+                  }`}
+                >
+                  {z}f
+                </button>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => saveChartComparison(primaryCh, secondaryCh)}
+              className="px-2.5 py-1.5 rounded-lg bg-[#EDE9FE] text-[#5B46C4] border border-[#7865DB]/30 font-semibold flex items-center gap-1"
+            >
+              <Bookmark className="w-3 h-3" />
+              <span>Pin Pair</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="h-64 w-full">
+          <ResponsiveContainer width="100%" height="100%">
+            <LineChart data={chartData}>
+              <CartesianGrid strokeDasharray="3 3" stroke="#E8EFED" />
+              <XAxis dataKey="time" tick={{ fontSize: 10, fill: '#536B73' }} minTickGap={20} />
+              <YAxis yAxisId="left" tick={{ fontSize: 10, fill: '#0F766E' }} width={42} />
+              <YAxis yAxisId="right" orientation="right" tick={{ fontSize: 10, fill: '#5B46C4' }} width={42} />
+              <Tooltip
+                contentStyle={{
+                  backgroundColor: '#FFFFFF',
+                  border: '1px solid #DCE5E3',
+                  borderRadius: '10px',
+                  fontSize: '11px',
+                }}
+              />
+              <Legend wrapperStyle={{ fontSize: '11px' }} />
+              <Line
+                yAxisId="left"
+                type="monotone"
+                dataKey={primaryCh}
+                name={`${CHANNELS.find((c) => c.key === primaryCh)?.name ?? primaryCh}`}
+                stroke="#0D9488"
+                strokeWidth={2.2}
+                dot={false}
+                isAnimationActive={false}
+              />
+              <Line
+                yAxisId="right"
+                type="monotone"
+                dataKey={secondaryCh}
+                name={`${CHANNELS.find((c) => c.key === secondaryCh)?.name ?? secondaryCh}`}
+                stroke="#7865DB"
+                strokeWidth={2.2}
+                dot={false}
+                isAnimationActive={false}
+              />
+            </LineChart>
+          </ResponsiveContainer>
+        </div>
+
+        {state.savedComparisons.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            <span className="text-[10px] font-mono text-[#536B73] uppercase">Pinned Comparisons:</span>
+            {state.savedComparisons.map((cmp) => (
               <div
-                key={c.cyl}
-                className={`bg-slate-900/80 border p-4 rounded-lg space-y-3 transition ${
-                  isCyl3Imbalanced ? 'border-amber-500/60 bg-amber-950/20 shadow-md' : 'border-slate-800'
+                key={cmp.id}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#F4F7F6] border border-[#DCE5E3] text-[10px] font-mono"
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPrimaryCh(cmp.primaryChannel);
+                    setSecondaryCh(cmp.secondaryChannel);
+                  }}
+                  className="text-[#142F36] hover:text-[#0F766E] font-semibold"
+                >
+                  {cmp.name}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => removeChartComparison(cmp.id)}
+                  className="text-[#536B73] hover:text-[#B4232E]"
+                  aria-label={`Remove ${cmp.name}`}
+                >
+                  <Trash2 className="w-3 h-3" />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Search & Subsystem Filter */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="relative flex-1 min-w-[240px] max-w-md">
+          <Search className="w-4 h-4 text-[#536B73] absolute left-3 top-2.5" />
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Filter 26 telemetry channels by name or key..."
+            className="w-full pl-9 pr-3 py-2 rounded-lg bg-white border border-[#DCE5E3] text-xs text-[#142F36] focus:outline-none focus:border-[#0D9488]"
+          />
+        </div>
+
+        <div className="flex flex-wrap gap-1.5 text-xs font-mono">
+          {['ALL', 'Combustion', 'Thermal', 'Lubrication', 'Fuel', 'Mechanical', 'Electrical', 'Environment'].map(
+            (sub) => (
+              <button
+                key={sub}
+                type="button"
+                onClick={() => setSubsystem(sub)}
+                className={`px-2.5 py-1.5 rounded-lg border transition ${
+                  subsystem === sub
+                    ? 'bg-[#142F36] text-white border-[#142F36]'
+                    : 'bg-white text-[#536B73] border-[#DCE5E3] hover:border-[#0D9488]'
                 }`}
               >
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-cyan-300 font-mono">CYLINDER #{c.cyl}</span>
-                  <div className="flex items-center gap-1">
-                    {isCyl3Imbalanced && (
-                      <span className="text-[9px] font-mono px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40">
-                        IMBALANCE
-                      </span>
-                    )}
-                    <Flame className="w-4 h-4 text-amber-400" />
-                  </div>
-                </div>
-
-                <div className="space-y-1.5 font-mono text-xs">
-                  <div className="flex justify-between">
-                    <span className="text-slate-400">CHT:</span>
-                    <strong className={c.cht > 145 ? 'text-rose-400' : 'text-white'}>{c.cht} °C</strong>
-                  </div>
-                  <div className="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden">
-                    <div className="h-full bg-amber-500" style={{ width: `${(c.cht / 180) * 100}%` }} />
-                  </div>
-                </div>
-
-                <div className="space-y-1.5 font-mono text-xs">
-                  <div className="flex justify-between">
-                    <span className="text-slate-400">EGT:</span>
-                    <strong className={c.egt > 850 ? 'text-rose-400' : isCyl3Imbalanced ? 'text-amber-300' : 'text-white'}>
-                      {c.egt} °C
-                    </strong>
-                  </div>
-                  <div className="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden">
-                    <div className="h-full bg-rose-500" style={{ width: `${(c.egt / 950) * 100}%` }} />
-                  </div>
-                </div>
-              </div>
-            );
-          })}
+                {sub}
+              </button>
+            )
+          )}
         </div>
       </div>
 
-      {/* Per-Sensor Quality & Validation Report Table */}
-      {channelHealthList.length > 0 && (
-        <div className="aerospace-panel p-4 space-y-3">
-          <div className="flex items-center justify-between text-xs font-mono">
-            <span className="text-slate-300 font-bold uppercase">
-              TRANSDUCER HEALTH STATUS & REASONING (MANDATORY PRE-ENGINE CHECK)
-            </span>
-            <span className="text-slate-500">Auto-Checked Every Tick</span>
-          </div>
+      {/* Expandable 26-Channel Metric Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+        {filteredChannels.map((ch) => {
+          const val = ch.getValue(t);
+          const chHealth = sensor.channels[ch.key];
+          const isCrit = ch.isCrit?.(val) || chHealth?.status === 'FAILED' || chHealth?.status === 'FROZEN';
+          const isWarn = ch.isWarn?.(val) || chHealth?.status === 'SUSPECT' || chHealth?.status === 'DRIFT';
+          const isExpanded = expandedKey === ch.key;
 
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs font-mono text-slate-300">
-              <thead className="bg-slate-900/90 text-slate-400 border-b border-slate-800 uppercase text-[10px]">
-                <tr>
-                  <th className="py-2.5 px-3">Transducer Channel</th>
-                  <th className="py-2.5 px-3">Live Value</th>
-                  <th className="py-2.5 px-3">Status</th>
-                  <th className="py-2.5 px-3">Confidence</th>
-                  <th className="py-2.5 px-3">Classification</th>
-                  <th className="py-2.5 px-3">Diagnostic Reason</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-800/60">
-                {channelHealthList.map((ch) => {
-                  const statusBadge =
-                    ch.status === 'HEALTHY'
-                      ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
-                      : ch.status === 'SUSPECT' || ch.status === 'DRIFT'
-                      ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
-                      : 'bg-rose-500/20 text-rose-300 border-rose-500/40';
+          const statusPill = t.missing_data_flag
+            ? { label: 'MISSING', cls: 'bg-[#FEE2E2] text-[#B4232E]' }
+            : isCrit
+            ? { label: 'CRITICAL', cls: 'bg-[#FEE2E2] text-[#B4232E]' }
+            : isWarn
+            ? { label: 'WARNING', cls: 'bg-[#FEF3C7] text-[#9A5B0B]' }
+            : { label: 'SIMULATED OK', cls: 'bg-[#DDF5EC] text-[#0F766E]' };
 
-                  return (
-                    <tr key={ch.channel} className="hover:bg-slate-800/30 transition">
-                      <td className="py-2.5 px-3 text-white font-medium">{ch.label}</td>
-                      <td className="py-2.5 px-3 font-bold text-cyan-300">
-                        {ch.currentValue} {ch.unit}
-                      </td>
-                      <td className="py-2.5 px-3">
-                        <span className={`px-2 py-0.5 rounded text-[10px] font-bold border ${statusBadge}`}>
-                          {ch.status}
-                        </span>
-                      </td>
-                      <td className="py-2.5 px-3 font-bold text-slate-200">{ch.confidence}%</td>
-                      <td className="py-2.5 px-3 text-slate-400 text-[11px]">{ch.anomalyType}</td>
-                      <td className="py-2.5 px-3 text-slate-300 text-[11px] max-w-xs truncate" title={ch.reason}>
-                        {ch.reason}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
+          return (
+            <div key={ch.key} className="vitrion-card p-4 space-y-2.5">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <div className="text-[10px] font-mono text-[#536B73] uppercase">{ch.subsystem}</div>
+                  <div className="font-display font-bold text-sm text-[#142F36]">{ch.name}</div>
+                </div>
+                <span className={`px-2 py-0.5 rounded-full text-[9px] font-mono font-bold ${statusPill.cls}`}>
+                  {statusPill.label}
+                </span>
+              </div>
 
-      {/* Complete Tabular Telemetry Stream */}
-      <div className="aerospace-panel p-4 space-y-3">
-        <h3 className="text-xs font-mono font-bold text-slate-300 uppercase">
-          FULL ENGINE PARAMETER TELEMETRY STREAM (26 CHANNELS)
-        </h3>
+              <div className="flex items-baseline justify-between">
+                <div className="text-2xl font-mono font-bold text-[#142F36] tabular-nums">
+                  {val} <span className="text-xs font-normal text-[#536B73]">{ch.unit}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setExpandedKey(isExpanded ? null : ch.key)}
+                  className="text-[11px] font-mono text-[#0F766E] hover:underline flex items-center gap-0.5"
+                >
+                  <span>{isExpanded ? 'Hide' : 'Chart'}</span>
+                  {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                </button>
+              </div>
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs font-mono text-slate-300">
-            <thead className="bg-slate-900/90 text-slate-400 border-b border-slate-800 uppercase text-[10px]">
-              <tr>
-                <th className="py-2.5 px-3">Parameter Name</th>
-                <th className="py-2.5 px-3">Live Value</th>
-                <th className="py-2.5 px-3">Nominal Envelope</th>
-                <th className="py-2.5 px-3 text-right">Status</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-800/60">
-              {parameters.map((p) => (
-                <tr key={p.name} className="hover:bg-slate-800/40 transition">
-                  <td className="py-2.5 px-3 text-slate-200 font-medium">{p.name}</td>
-                  <td className="py-2.5 px-3 font-bold text-cyan-300">{p.val}</td>
-                  <td className="py-2.5 px-3 text-slate-500">{p.nominal}</td>
-                  <td className="py-2.5 px-3 text-right">
-                    <span
-                      className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                        p.status === 'CRIT'
-                          ? 'bg-rose-500/20 text-rose-300 border border-rose-500/40'
-                          : p.status === 'WARN'
-                          ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
-                          : 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
-                      }`}
-                    >
-                      {p.status}
-                    </span>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              <div className="text-[10px] font-mono text-[#536B73] flex items-center justify-between border-t border-[#DCE5E3]/70 pt-2">
+                <span>Nominal: {ch.nominal}</span>
+                <span>Quality: {chHealth ? `${chHealth.confidence}%` : `${t.signal_quality}%`}</span>
+              </div>
+
+              {isExpanded && (
+                <div className="pt-2 space-y-1">
+                  <div className="h-28 w-full">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <LineChart data={chartData}>
+                        <CartesianGrid strokeDasharray="3 3" stroke="#E8EFED" />
+                        <XAxis dataKey="time" hide />
+                        <YAxis domain={['auto', 'auto']} tick={{ fontSize: 9, fill: '#536B73' }} width={34} />
+                        <Tooltip contentStyle={{ fontSize: '10px', borderRadius: '8px' }} />
+                        <Line type="monotone" dataKey={ch.key} stroke="#0D9488" strokeWidth={2} dot={false} isAnimationActive={false} />
+                      </LineChart>
+                    </ResponsiveContainer>
+                  </div>
+                  {chHealth && (
+                    <div className="text-[10px] font-mono text-[#536B73] flex items-center gap-1">
+                      <ShieldCheck className="w-3 h-3 text-[#0D9488] shrink-0" />
+                      <span className="truncate">{chHealth.reason}</span>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })}
       </div>
     </div>
   );

@@ -9,10 +9,9 @@ export async function GET() {
     confidence: state.anomalies.confidence,
     persistenceDurationSec: state.anomalies.persistenceDurationSec,
     detectionLeadTimeSec: state.anomalies.detectionLeadTimeSec,
-    timestamp: new Date().toISOString(),
-    modelVersion: 'v2.4-hybrid-phm',
+    timestamp: state.currentTelemetry.timestamp,
+    modelVersion: 'v3.0-vitrion-greybox',
     datasetVersion: 'v2.4-synthetic-multiphysics',
-    limitations: 'Temporal persistence threshold N=3 frames applied. Research demonstrator output.',
+    limitations: 'Temporal persistence threshold N=3 frames applied. Synthetic demonstrator output.',
   });
 }
-

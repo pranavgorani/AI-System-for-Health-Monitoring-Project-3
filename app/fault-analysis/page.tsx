@@ -1,179 +1,111 @@
 'use client';
 
 import React from 'react';
-import { useAppState } from '@/lib/useAppState';
-import {
-  AlertOctagon,
-  ShieldAlert,
-  CheckCircle2,
-  Flame,
-  Wrench,
-  ArrowRight,
-  HelpCircle,
-  Activity,
-  Info,
-} from 'lucide-react';
 import Link from 'next/link';
+import { useAppState } from '@/lib/useAppState';
+import { Compass, AlertTriangle, CheckCircle2, ArrowRight, Info } from 'lucide-react';
 
 export default function FaultAnalysisPage() {
   const state = useAppState();
-  const activeFaults = state.faults;
+  const faults = state.faults;
 
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div className="p-4 rounded-xl bg-[#0c1220] border border-slate-800 flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-lg font-bold text-white tracking-wide flex items-center gap-2">
-            <AlertOctagon className="w-5 h-5 text-rose-400" />
-            <span>AI FAULT DIAGNOSIS, HYPOTHESES & ROOT CAUSE ANALYSIS</span>
-          </h1>
-          <p className="text-xs text-slate-400 mt-1">
-            Multi-hypothesis diagnostic reasoning across 12 aero-piston failure modes with transparent physical evidence trails and alternative hypotheses.
-          </p>
+      <div className="vitrion-card p-5 flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-3.5">
+          <div className="p-2.5 rounded-xl bg-[#DDF5EC] border border-[#0D9488]/25 text-[#0F766E]">
+            <Compass className="w-6 h-6" />
+          </div>
+          <div>
+            <h1 className="font-display text-xl font-bold text-[#142F36]">
+              Fault Analysis & Component Diagnostics
+            </h1>
+            <p className="text-xs text-[#536B73]">
+              12-class synthetic failure-mode isolation with evidence trails and alternative hypotheses.
+            </p>
+          </div>
         </div>
+
         <Link
           href="/fault-lab"
-          className="px-3.5 py-1.5 rounded-lg text-xs font-mono font-bold bg-rose-950/40 text-rose-300 border border-rose-500/40 hover:bg-rose-900/40 transition flex items-center gap-1.5"
+          className="px-3.5 py-2 rounded-lg text-xs font-semibold bg-[#0D9488] hover:bg-[#0F766E] text-white inline-flex items-center gap-1.5 transition"
         >
-          <Flame className="w-3.5 h-3.5" />
-          <span>Fault Injection Lab</span>
+          <span>Open Virtual Lab</span>
+          <ArrowRight className="w-3.5 h-3.5" />
         </Link>
       </div>
 
-      {/* Active Faults List */}
-      <div className="space-y-4">
-        <div className="flex items-center justify-between text-xs font-mono">
-          <span className="text-slate-300 font-bold uppercase">
-            ACTIVE IDENTIFIED FAULT CONDITIONS ({activeFaults.length})
-          </span>
-          <span className="text-slate-500">Evidence-based probabilistic classification</span>
+      {faults.length === 0 ? (
+        <div className="vitrion-card p-10 text-center space-y-3">
+          <CheckCircle2 className="w-10 h-10 text-[#0D9488] mx-auto" />
+          <h2 className="font-display text-lg font-bold text-[#142F36]">
+            No Active Fault Classes Triggered
+          </h2>
+          <p className="text-xs text-[#536B73] max-w-md mx-auto">
+            All 12 failure-mode rules remain inactive under current synthetic telemetry. Trigger a scenario in the Virtual Research Lab to inspect isolation evidence.
+          </p>
         </div>
-
-        {activeFaults.length === 0 ? (
-          <div className="aerospace-panel p-8 text-center space-y-3">
-            <CheckCircle2 className="w-10 h-10 text-emerald-400 mx-auto" />
-            <h3 className="text-sm font-bold text-white">ALL PROPULSION SUBSYSTEMS NOMINAL</h3>
-            <p className="text-xs text-slate-400 max-w-md mx-auto">
-              No active fault signatures detected. Exhaust temperatures, oil pressure, vibration harmonics, and bus voltage are within baseline thresholds.
-            </p>
-            <Link
-              href="/fault-lab"
-              className="inline-flex items-center gap-1.5 text-xs font-mono font-bold text-cyan-400 hover:underline pt-2"
-            >
-              <span>Test Fault Classifier in Fault Lab</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </Link>
-          </div>
-        ) : (
-          activeFaults.map((f) => (
-            <div
-              key={f.id}
-              className="aerospace-panel p-6 border-rose-500/50 bg-rose-950/20 space-y-5 shadow-lg animate-in fade-in"
-            >
-              {/* Fault Header Bar */}
-              <div className="flex flex-wrap items-start justify-between gap-3 border-b border-rose-500/30 pb-4">
-                <div className="flex items-center gap-3">
-                  <div className="p-3 rounded-xl bg-rose-500/20 text-rose-300 border border-rose-500/40">
-                    <AlertOctagon className="w-6 h-6" />
-                  </div>
+      ) : (
+        <div className="space-y-4">
+          {faults.map((f) => (
+            <div key={f.id} className="vitrion-card p-6 space-y-4">
+              <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#DCE5E3] pb-3">
+                <div className="flex items-center gap-2.5">
+                  <AlertTriangle className="w-5 h-5 text-[#B4232E]" />
                   <div>
-                    <div className="flex items-center gap-2">
-                      <span className="text-[10px] font-mono text-rose-400 uppercase tracking-wider font-bold">
-                        {f.id} | Subsystem: {f.affectedSubsystem}
-                      </span>
-                      {f.affectedCylinder !== undefined && (
-                        <span className="px-1.5 py-0.2 rounded text-[10px] font-mono bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 font-bold">
-                          CYLINDER #{f.affectedCylinder}
-                        </span>
-                      )}
+                    <h2 className="font-display text-lg font-bold text-[#142F36]">{f.faultName}</h2>
+                    <div className="text-xs font-mono text-[#536B73]">
+                      Subsystem: {f.affectedSubsystem} · Cylinder: {f.affectedCylinder ?? 'ALL'}
                     </div>
-                    <h3 className="text-lg font-bold text-white mt-0.5">{f.faultName}</h3>
                   </div>
                 </div>
-
-                <div className="flex items-center gap-2 text-xs font-mono">
-                  <span className="px-3 py-1 rounded bg-rose-500 text-white font-black text-xs">
-                    SEVERITY: {f.severity}
-                  </span>
-                  <span className="px-3 py-1 rounded bg-slate-900 border border-slate-700 text-cyan-300 font-bold">
-                    CONFIDENCE: {f.probability}%
-                  </span>
-                </div>
+                <span className="px-3 py-1 rounded-full text-xs font-mono font-bold bg-[#FEE2E2] text-[#B4232E]">
+                  {f.severity} · Score {f.probability}%
+                </span>
               </div>
 
-              {/* Physical Evidence Bullets */}
-              <div className="space-y-2">
-                <div className="text-[11px] font-mono text-slate-300 uppercase font-bold flex items-center gap-1.5">
-                  <Activity className="w-3.5 h-3.5 text-cyan-400" />
-                  <span>Physical Evidence Trail:</span>
+              <p className="text-xs text-[#142F36] leading-relaxed">{f.explanation}</p>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+                <div className="p-3.5 rounded-xl bg-[#F4F7F6] border border-[#DCE5E3] space-y-1.5">
+                  <div className="font-mono font-bold text-[10px] text-[#0F766E] uppercase">
+                    Observed Parameter Evidence
+                  </div>
+                  <ul className="list-disc pl-4 space-y-1 text-[#142F36]">
+                    {(f.evidence ?? f.detectedParameters).map((item) => (
+                      <li key={item}>{item}</li>
+                    ))}
+                  </ul>
                 </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-xs font-mono">
-                  {(f.evidence || f.detectedParameters).map((ev, idx) => (
-                    <div
-                      key={idx}
-                      className="p-2.5 rounded bg-slate-900/80 border border-slate-800 text-slate-200 flex items-start gap-2"
-                    >
-                      <span className="text-cyan-400 font-bold">▶</span>
-                      <span>{ev}</span>
+
+                <div className="p-3.5 rounded-xl bg-[#F4F7F6] border border-[#DCE5E3] space-y-1.5">
+                  <div className="font-mono font-bold text-[10px] text-[#5B46C4] uppercase">
+                    Alternative Hypotheses
+                  </div>
+                  {(f.alternativeHypotheses ?? []).map((alt) => (
+                    <div key={alt.faultName} className="text-[#536B73]">
+                      <strong className="text-[#142F36]">{alt.faultName} ({alt.probability}%):</strong>{' '}
+                      {alt.rationale}
                     </div>
                   ))}
                 </div>
               </div>
 
-              {/* Diagnostic Explanation & Recommended Maintenance */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-                <div className="bg-slate-900/70 p-4 rounded-xl border border-slate-800 space-y-1.5">
-                  <span className="text-[10px] font-mono text-slate-400 uppercase font-bold block">
-                    Diagnostic Engineering Rationale:
-                  </span>
-                  <p className="text-slate-300 leading-relaxed font-mono">{f.explanation}</p>
-                </div>
-
-                <div className="bg-cyan-950/25 p-4 rounded-xl border border-cyan-500/40 space-y-1.5">
-                  <span className="text-[10px] font-mono text-cyan-400 uppercase font-bold block flex items-center gap-1.5">
-                    <Wrench className="w-4 h-4" />
-                    <span>Recommended Maintenance Action:</span>
-                  </span>
-                  <p className="text-slate-200 leading-relaxed font-mono font-medium">{f.recommendedInspection}</p>
-                </div>
+              <div className="p-3 rounded-lg bg-[#DDF5EC]/60 border border-[#0D9488]/20 text-xs text-[#142F36]">
+                <strong className="font-mono text-[#0F766E]">Suggested Bench Check:</strong>{' '}
+                {f.recommendedInspection}
               </div>
 
-              {/* Alternative Hypotheses Section */}
-              {f.alternativeHypotheses && f.alternativeHypotheses.length > 0 && (
-                <div className="bg-slate-900/80 p-4 rounded-xl border border-slate-800 space-y-2.5">
-                  <div className="flex items-center gap-1.5 text-xs font-mono text-amber-400 font-bold uppercase">
-                    <HelpCircle className="w-4 h-4" />
-                    <span>Evaluated Alternative Hypotheses (Bayesian Multi-Hypothesis Analysis):</span>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs font-mono">
-                    {f.alternativeHypotheses.map((alt, i) => (
-                      <div key={i} className="p-2.5 rounded bg-slate-950/60 border border-slate-800 space-y-1">
-                        <div className="flex justify-between items-center">
-                          <span className="font-bold text-white">{alt.faultName}</span>
-                          <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30">
-                            {alt.probability}% Conf
-                          </span>
-                        </div>
-                        <p className="text-[11px] text-slate-400">{alt.rationale}</p>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {/* Data Limitations Disclaimer */}
               {f.dataLimitations && (
-                <div className="text-[11px] font-mono text-slate-500 flex items-start gap-1.5 pt-1">
-                  <Info className="w-3.5 h-3.5 text-slate-500 shrink-0 mt-0.5" />
-                  <span>Data Limitations: {f.dataLimitations}</span>
+                <div className="text-[11px] font-mono text-[#9A5B0B] flex items-center gap-1.5">
+                  <Info className="w-3.5 h-3.5 shrink-0" />
+                  <span>{f.dataLimitations}</span>
                 </div>
               )}
             </div>
-          ))
-        )}
-      </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

@@ -5,6 +5,7 @@ export async function GET() {
   const state = getState();
   return NextResponse.json({
     advisories: state.maintenanceAdvisories,
-    timestamp: new Date().toISOString(),
+    records: state.maintenanceRecords,
+    timestamp: state.currentTelemetry.timestamp,
   });
 }

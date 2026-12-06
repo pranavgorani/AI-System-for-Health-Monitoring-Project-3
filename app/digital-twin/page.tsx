@@ -1,54 +1,66 @@
 'use client';
 
-import React from 'react';
+import React, { Suspense } from 'react';
+import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { useAppState } from '@/lib/useAppState';
 import { DigitalTwinEngine } from '@/components/digital-twin/DigitalTwinEngine';
-import { Cpu, Activity, ShieldCheck, Flame } from 'lucide-react';
-import Link from 'next/link';
+import { TwinPartId } from '@/components/digital-twin/engineParts';
+import { Cpu, FlaskConical, Brain } from 'lucide-react';
 
-export default function DigitalTwinPage() {
+function DigitalTwinContent() {
   const state = useAppState();
+  const params = useSearchParams();
+  const initialPart = (params.get('component') as TwinPartId | null) ?? 'combustion';
 
   return (
     <div className="space-y-6">
-      {/* Header Banner */}
-      <div className="flex flex-wrap items-center justify-between gap-4 p-4 rounded-xl bg-[#0c1220] border border-slate-800">
-        <div className="flex items-center gap-3">
-          <div className="p-2.5 rounded-lg bg-cyan-500/10 border border-cyan-500/30 text-cyan-400">
+      <div className="vitrion-card p-5 flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-3.5">
+          <div className="p-2.5 rounded-xl bg-[#DDF5EC] border border-[#0D9488]/25 text-[#0F766E]">
             <Cpu className="w-6 h-6" />
           </div>
           <div>
-            <h1 className="text-lg font-bold text-white tracking-wide">
-              LIVE DIGITAL TWIN VIRTUAL ENGINE SYNCHRONIZATION
+            <h1 className="font-display text-xl font-bold text-[#142F36]">
+              VITRION 3D Digital Twin
             </h1>
-            <p className="text-xs text-slate-400">
-              Continuously synchronized component-level state machine coupled to thermodynamic physics models and simulated telemetry.
+            <p className="text-xs text-[#536B73]">
+              Interactive WebGL educational 4-cylinder engine visualization synchronized to synthetic telemetry ({state.engineId} · {state.flightState}).
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Link
             href="/fault-lab"
-            className="px-3 py-1.5 rounded-lg text-xs font-mono font-bold bg-rose-950/40 text-rose-300 border border-rose-500/40 hover:bg-rose-900/40 transition flex items-center gap-1.5"
+            className="px-3 py-1.5 rounded-lg text-xs font-mono font-semibold bg-[#FEE2E2] text-[#B4232E] border border-[#DC525D]/30 hover:bg-[#fecaca] transition flex items-center gap-1.5"
           >
-            <Flame className="w-3.5 h-3.5" />
-            <span>Inject Fault</span>
+            <FlaskConical className="w-3.5 h-3.5" />
+            <span>Virtual Lab</span>
           </Link>
           <Link
             href="/diagnostics"
-            className="px-3 py-1.5 rounded-lg text-xs font-mono font-bold bg-slate-800 text-slate-200 border border-slate-700 hover:bg-slate-700 transition"
+            className="px-3 py-1.5 rounded-lg text-xs font-mono font-semibold bg-[#EDE9FE] text-[#5B46C4] border border-[#7865DB]/30 hover:bg-[#ddd6fe] transition flex items-center gap-1.5"
           >
-            AI Diagnostics
+            <Brain className="w-3.5 h-3.5" />
+            <span>Explainable AI</span>
           </Link>
         </div>
       </div>
 
-      {/* Main Digital Twin Interactive Engine Schematic */}
       <DigitalTwinEngine
         health={state.health}
         telemetry={state.currentTelemetry}
+        initialPart={initialPart}
       />
     </div>
+  );
+}
+
+export default function DigitalTwinPage() {
+  return (
+    <Suspense fallback={<div className="p-6 text-xs font-mono text-[#536B73]">Loading Digital Twin...</div>}>
+      <DigitalTwinContent />
+    </Suspense>
   );
 }

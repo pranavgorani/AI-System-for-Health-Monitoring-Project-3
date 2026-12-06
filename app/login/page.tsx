@@ -1,16 +1,18 @@
 'use client';
 
 import React, { useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { setRole } from '@/lib/store';
 import { UserRole } from '@/lib/types';
-import { Shield, Lock, User, ArrowRight, Plane, Info } from 'lucide-react';
+import { VitrionLogo } from '@/components/ui/VitrionLogo';
+import { Lock, User, ArrowRight, Info, ShieldAlert } from 'lucide-react';
 
 export default function LoginPage() {
   const router = useRouter();
   const [selectedRole, setSelectedRole] = useState<UserRole>('ADMIN');
-  const [username, setUsername] = useState('admin.demo@aegis-twin.local');
-  const [password, setPassword] = useState('••••••••••••');
+  const [username, setUsername] = useState('admin.demo@vitrion.local');
+  const [password, setPassword] = useState('demo-sandbox-token');
 
   const handleLogin = (e: React.FormEvent) => {
     e.preventDefault();
@@ -26,122 +28,113 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-4 bg-[#070b14] aerospace-grid">
-      <div className="w-full max-w-md bg-[#0c1220]/95 border border-slate-800 rounded-2xl shadow-2xl p-8 space-y-6 relative overflow-hidden">
-        {/* Glow Accent */}
-        <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-cyan-500 via-blue-500 to-indigo-500" />
+    <div className="min-h-screen flex items-center justify-center p-4 bg-[#F4F7F6] vitrion-grid">
+      <div className="w-full max-w-md vitrion-card p-8 space-y-6 relative overflow-hidden">
+        <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-[#0D9488] via-[#7865DB] to-[#0D9488]" />
 
-        {/* Brand Header */}
         <div className="text-center space-y-2">
-          <div className="inline-flex items-center justify-center w-12 h-12 rounded-xl bg-cyan-500/10 border border-cyan-500/30 text-cyan-400 mb-2">
-            <Plane className="w-6 h-6" />
+          <div className="inline-flex justify-center mb-1">
+            <VitrionLogo size={48} />
           </div>
-          <h1 className="text-2xl font-black text-white tracking-wider font-mono">
-            AEGIS-TWIN
+          <h1 className="font-display text-2xl font-bold text-[#142F36]">
+            VITRION <span className="text-[#0D9488]">AI</span>
           </h1>
-          <p className="text-xs font-mono text-cyan-400/80 uppercase tracking-widest">
-            UAV Propulsion PHM Research Demonstrator
+          <p className="text-xs font-mono text-[#536B73] uppercase tracking-wider">
+            VITRION 3.0 · Research Bench Access
           </p>
-          <div className="text-[10px] font-mono text-slate-500 px-3 py-1 rounded bg-slate-900/60 border border-slate-800 mt-1">
-            DEMONSTRATION SANDBOX · SYNTHETIC ENGINE TELEMETRY
+          <div className="text-[11px] font-mono text-[#9A5B0B] px-3 py-1.5 rounded-lg bg-[#FEF3C7] border border-[#E9A23B]/40 flex items-center justify-center gap-1.5">
+            <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
+            <span>Demo Role Switcher Only — Not Production Authentication</span>
           </div>
         </div>
 
-        {/* Login Form */}
         <form onSubmit={handleLogin} className="space-y-4">
           <div>
-            <label className="block text-[11px] font-mono text-slate-400 uppercase mb-1">
-              Operator Callsign / Local Account
+            <label className="block text-[11px] font-mono text-[#536B73] uppercase mb-1">
+              Demo Profile Identifier
             </label>
             <div className="relative">
-              <User className="w-4 h-4 text-slate-500 absolute left-3 top-3" />
+              <User className="w-4 h-4 text-[#536B73] absolute left-3 top-2.5" />
               <input
                 type="text"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
-                className="w-full pl-9 pr-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-sm text-white focus:outline-none focus:border-cyan-400 font-mono"
+                className="w-full pl-9 pr-3 py-2 bg-[#F4F7F6] border border-[#DCE5E3] rounded-lg text-xs text-[#142F36] font-mono focus:outline-none focus:border-[#0D9488]"
                 required
               />
             </div>
           </div>
 
           <div>
-            <label className="block text-[11px] font-mono text-slate-400 uppercase mb-1">
-              Security Token / Password
+            <label className="block text-[11px] font-mono text-[#536B73] uppercase mb-1">
+              Sandbox Session Token
             </label>
             <div className="relative">
-              <Lock className="w-4 h-4 text-slate-500 absolute left-3 top-3" />
+              <Lock className="w-4 h-4 text-[#536B73] absolute left-3 top-2.5" />
               <input
                 type="password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                className="w-full pl-9 pr-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-sm text-white focus:outline-none focus:border-cyan-400 font-mono"
+                className="w-full pl-9 pr-3 py-2 bg-[#F4F7F6] border border-[#DCE5E3] rounded-lg text-xs text-[#142F36] font-mono focus:outline-none focus:border-[#0D9488]"
                 required
               />
             </div>
           </div>
 
           <div>
-            <label className="block text-[11px] font-mono text-slate-400 uppercase mb-1">
-              Operational Role Clearance
+            <label className="block text-[11px] font-mono text-[#536B73] uppercase mb-1">
+              Research Workspace Role
             </label>
             <select
               value={selectedRole}
               onChange={(e) => setSelectedRole(e.target.value as UserRole)}
-              className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-sm text-cyan-300 font-bold focus:outline-none focus:border-cyan-400"
+              className="w-full px-3 py-2 bg-[#F4F7F6] border border-[#DCE5E3] rounded-lg text-xs text-[#142F36] font-semibold focus:outline-none focus:border-[#0D9488]"
             >
-              <option value="ADMIN">ADMIN (Full Evaluation &amp; Simulation Control)</option>
-              <option value="OPERATOR">OPERATOR (Live Telemetry &amp; Mission Tracking)</option>
-              <option value="MAINTENANCE_ENGINEER">MAINTENANCE ENGINEER (Diagnostics &amp; RUL)</option>
-              <option value="ANALYST">ANALYST (Historical Analytics &amp; Reports)</option>
+              <option value="ADMIN">ADMIN (Full Bench & Simulation Controls)</option>
+              <option value="OPERATOR">OPERATOR (Live Telemetry & Monitoring)</option>
+              <option value="MAINTENANCE_ENGINEER">MAINTENANCE ENGINEER (Diagnostics & Records)</option>
+              <option value="ANALYST">ANALYST (Validation & Reports)</option>
             </select>
           </div>
 
           <button
             type="submit"
-            className="w-full py-2.5 px-4 bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white font-bold rounded-lg text-xs tracking-wider uppercase flex items-center justify-center gap-2 shadow-lg transition"
+            className="w-full py-2.5 px-4 bg-[#0D9488] hover:bg-[#0F766E] text-white font-semibold rounded-lg text-xs tracking-wide flex items-center justify-center gap-2 transition"
           >
-            <span>Authenticate Session</span>
+            <span>Enter Research Console</span>
             <ArrowRight className="w-4 h-4" />
           </button>
         </form>
 
-        {/* Demo Roles Quick Select */}
-        <div className="pt-4 border-t border-slate-800 space-y-2">
-          <div className="flex items-center gap-1.5 text-[10px] font-mono text-slate-400 uppercase">
-            <Info className="w-3.5 h-3.5 text-cyan-400" />
-            <span>Select Preset Demonstrator Profile:</span>
+        <div className="pt-4 border-t border-[#DCE5E3] space-y-2.5">
+          <div className="flex items-center gap-1.5 text-[10px] font-mono text-[#536B73] uppercase">
+            <Info className="w-3.5 h-3.5 text-[#0D9488]" />
+            <span>Quick Select Fictional Demo Profile:</span>
           </div>
 
           <div className="grid grid-cols-2 gap-2 text-xs font-mono">
-            <button
-              onClick={() => handleDemoPreset('ADMIN', 'admin.demo@aegis-twin.local')}
-              className="p-2 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-left text-cyan-300 hover:border-cyan-400 transition"
-            >
-              <div className="font-bold">ADMIN</div>
-              <div className="text-[10px] text-slate-500 truncate">admin.demo@...</div>
-            </button>
-            <button
-              onClick={() => handleDemoPreset('OPERATOR', 'operator.demo@aegis-twin.local')}
-              className="p-2 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-left text-emerald-300 hover:border-emerald-400 transition"
-            >
-              <div className="font-bold">OPERATOR</div>
-              <div className="text-[10px] text-slate-500 truncate">operator.demo@...</div>
-            </button>
-            <button
-              onClick={() => handleDemoPreset('MAINTENANCE_ENGINEER', 'maintenance.demo@aegis-twin.local')}
-              className="p-2 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-left text-amber-300 hover:border-amber-400 transition"
-            >
-              <div className="font-bold">MAINT ENG</div>
-              <div className="text-[10px] text-slate-500 truncate">maintenance.demo@...</div>
-            </button>
-            <button
-              onClick={() => handleDemoPreset('ANALYST', 'analyst.demo@aegis-twin.local')}
-              className="p-2 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-left text-indigo-300 hover:border-indigo-400 transition"
-            >
-              <div className="font-bold">ANALYST</div>
-              <div className="text-[10px] text-slate-500 truncate">analyst.demo@...</div>
-            </button>
+            {[
+              { role: 'ADMIN' as UserRole, label: 'ADMIN', email: 'admin.demo@vitrion.local' },
+              { role: 'OPERATOR' as UserRole, label: 'OPERATOR', email: 'operator.demo@vitrion.local' },
+              { role: 'MAINTENANCE_ENGINEER' as UserRole, label: 'MAINT ENG', email: 'maintenance.demo@vitrion.local' },
+              { role: 'ANALYST' as UserRole, label: 'ANALYST', email: 'analyst.demo@vitrion.local' },
+            ].map((p) => (
+              <button
+                key={p.role}
+                type="button"
+                onClick={() => handleDemoPreset(p.role, p.email)}
+                className="p-2.5 rounded-lg bg-[#F4F7F6] hover:bg-[#DDF5EC] border border-[#DCE5E3] hover:border-[#0D9488]/40 text-left transition"
+              >
+                <div className="font-bold text-[#142F36]">{p.label}</div>
+                <div className="text-[10px] text-[#536B73] truncate">{p.email}</div>
+              </button>
+            ))}
+          </div>
+
+          <div className="text-center pt-1">
+            <Link href="/" className="text-xs font-mono text-[#0F766E] hover:underline">
+              ← Return to VITRION AI Home
+            </Link>
           </div>
         </div>
       </div>

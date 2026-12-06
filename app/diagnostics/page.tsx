@@ -1,244 +1,292 @@
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
+import Link from 'next/link';
 import { useAppState } from '@/lib/useAppState';
 import { ExplainabilityBar } from '@/components/ui/ExplainabilityBar';
 import {
   Brain,
-  Cpu,
-  ShieldAlert,
-  Sparkles,
-  Layers,
-  Info,
-  CheckCircle2,
-  Clock,
+  ArrowRight,
+  Database,
+  ShieldCheck,
   Activity,
+  BarChart3,
+  FileText,
+  Info,
   AlertTriangle,
-  Compass,
 } from 'lucide-react';
-import Link from 'next/link';
 
-export default function DiagnosticsPage() {
+type PipelineStageId = 'telemetry' | 'validation' | 'analysis' | 'visualization' | 'report';
+
+export default function ExplainableAiStudioPage() {
   const state = useAppState();
-  const a = state.anomalies;
-  const physics = state.physicsOutput;
+  const [activeStage, setActiveStage] = useState<PipelineStageId>('analysis');
+
+  const t = state.currentTelemetry;
   const sensor = state.sensorReport;
+  const physics = state.physicsOutput;
+  const anomalies = state.anomalies;
+  const faults = state.faults;
+  const sensorConf = sensor?.overallSensorConfidence ?? 0;
+
+  const stages: {
+    id: PipelineStageId;
+    label: string;
+    subtitle: string;
+    icon: React.ComponentType<{ className?: string }>;
+  }[] = [
+    { id: 'telemetry', label: '1. Synthetic Telemetry', subtitle: `${t.source_type} · 26 ch`, icon: Database },
+    { id: 'validation', label: '2. Validation', subtitle: `${sensorConf}% confidence`, icon: ShieldCheck },
+    { id: 'analysis', label: '3. Existing Analysis', subtitle: `Score ${anomalies.score}`, icon: Brain },
+    { id: 'visualization', label: '4. Visualization', subtitle: '3D Twin & Charts', icon: BarChart3 },
+    { id: 'report', label: '5. Research Report', subtitle: 'PDF / CSV / JSON', icon: FileText },
+  ];
 
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div className="p-4 rounded-xl bg-[#0c1220] border border-slate-800 flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-lg font-bold text-white tracking-wide flex items-center gap-2">
-            <Brain className="w-5 h-5 text-cyan-400" />
-            <span>AI ANOMALY DETECTION & EXPLAINABLE DIAGNOSTICS (XAI)</span>
-          </h1>
-          <p className="text-xs text-slate-400 mt-1">
-            Hybrid grey-box physics residuals, rolling-window trends, sensor-quality damping, and multi-frame persistence filtering.
-          </p>
-        </div>
-        <div className="flex items-center gap-2 text-[10px] font-mono">
-          <span className="px-2.5 py-1 rounded bg-slate-900 border border-slate-700 text-slate-300">
-            MODEL: <strong className="text-cyan-400">v1.2-GREYBOX-HYBRID</strong>
-          </span>
-          <span className="px-2.5 py-1 rounded bg-amber-500/10 text-amber-400 border border-amber-500/30 font-bold">
-            RESEARCH PROTOTYPE
-          </span>
-        </div>
-      </div>
-
-      {/* Model Validity Envelope Banner */}
-      {physics && physics.validityRegion !== 'VALID_OPERATING_REGION' ? (
-        <div className="p-3.5 rounded-xl bg-amber-500/15 border border-amber-500/40 text-amber-200 text-xs font-mono flex items-center gap-3">
-          <AlertTriangle className="w-5 h-5 text-amber-400 shrink-0" />
+      <div className="vitrion-card p-5 flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-3.5">
+          <div className="p-2.5 rounded-xl bg-[#EDE9FE] border border-[#7865DB]/30 text-[#5B46C4]">
+            <Brain className="w-6 h-6" />
+          </div>
           <div>
-            <strong className="font-bold uppercase text-white">MODEL ENVELOPE NOTICE:</strong>{' '}
-            {physics.validityMessage || 'Prediction confidence reduced: operating condition outside calibrated model envelope.'}
-            <span className="text-[11px] text-amber-300/80 block mt-0.5">
-              Region: {physics.validityRegion} | Confidence: {physics.modelConfidence}%
-            </span>
-          </div>
-        </div>
-      ) : (
-        <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-300 text-xs font-mono flex items-center gap-2">
-          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-          <span>
-            OPERATING WITHIN CALIBRATED GREY-BOX ENVELOPE (Altitude: {state.currentTelemetry.altitude} ft, Amb Temp: {state.currentTelemetry.ambient_temperature}°C)
-          </span>
-        </div>
-      )}
-
-      {/* Persistence & Lead Time Indicators */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs font-mono">
-        <div className="aerospace-panel p-3 space-y-1">
-          <span className="text-slate-400 text-[10px] block uppercase">Detection Persistence</span>
-          <div className="text-xl font-bold text-white flex items-center gap-1.5">
-            <Clock className="w-4 h-4 text-cyan-400" />
-            <span>{a.persistenceDurationSec}s</span>
-          </div>
-          <span className="text-[10px] text-slate-500">Multi-frame noise filter active</span>
-        </div>
-
-        <div className="aerospace-panel p-3 space-y-1">
-          <span className="text-slate-400 text-[10px] block uppercase">Est. Detection Lead Time</span>
-          <div className="text-xl font-bold text-amber-300 flex items-center gap-1.5">
-            <Compass className="w-4 h-4 text-amber-400" />
-            <span>~{a.detectionLeadTimeSec}s</span>
-          </div>
-          <span className="text-[10px] text-slate-500">Before critical threshold breach</span>
-        </div>
-
-        <div className="aerospace-panel p-3 space-y-1">
-          <span className="text-slate-400 text-[10px] block uppercase">Dominant Channel</span>
-          <div className="text-base font-bold text-cyan-300 truncate mt-1">
-            {a.affectedParameter || 'Nominal'}
-          </div>
-          <span className="text-[10px] text-slate-500">
-            Cylinder: {a.affectedCylinder !== undefined ? a.affectedCylinder : 'All'}
-          </span>
-        </div>
-
-        <div className="aerospace-panel p-3 space-y-1">
-          <span className="text-slate-400 text-[10px] block uppercase">Sensor Quality Damping</span>
-          <div className="text-xl font-bold text-emerald-400">
-            {sensor ? sensor.overallSensorConfidence : 98}%
-          </div>
-          <span className="text-[10px] text-slate-500">
-            {sensor ? sensor.anomalyClassification : 'HEALTHY'}
-          </span>
-        </div>
-      </div>
-
-      {/* Anomaly Score & Factor Waterfall */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Left: Score Card */}
-        <div className="aerospace-panel p-6 space-y-4 flex flex-col justify-between">
-          <div className="space-y-3">
-            <span className="text-xs font-mono font-bold text-slate-400 uppercase">
-              COMPUTED COMPOSITE ANOMALY SCORE
-            </span>
-
-            <div className="flex items-baseline gap-2 font-mono">
-              <span
-                className={`text-5xl font-black ${
-                  a.score >= 0.75
-                    ? 'text-rose-400'
-                    : a.score >= 0.40
-                    ? 'text-amber-400'
-                    : 'text-emerald-400'
-                }`}
-              >
-                {a.score}
-              </span>
-              <span className="text-xs text-slate-500 font-bold">/ 1.00</span>
-            </div>
-
-            <div
-              className={`p-2.5 rounded-lg border text-xs font-mono font-bold ${
-                a.score >= 0.75
-                  ? 'bg-rose-500/20 text-rose-300 border-rose-500/40 animate-pulse'
-                  : a.score >= 0.40
-                  ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
-                  : 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30'
-              }`}
-            >
-              SEVERITY: {a.classification}
-            </div>
-
-            <p className="text-xs text-slate-300 leading-relaxed font-mono mt-2">
-              {a.explanation}
+            <h1 className="font-display text-xl font-bold text-[#142F36]">
+              Explainable AI Studio
+            </h1>
+            <p className="text-xs text-[#536B73]">
+              Audit grey-box model inputs, normalized residuals, alternative hypotheses, uncertainty damping, and dataset provenance.
             </p>
           </div>
-
-          <div className="space-y-2 border-t border-slate-800 pt-4 text-xs font-mono text-slate-400">
-            <div className="flex justify-between">
-              <span>Model Confidence:</span>
-              <strong className="text-white">{a.confidence}%</strong>
-            </div>
-            <div className="flex justify-between">
-              <span>Sensor Health Score:</span>
-              <strong className="text-emerald-400">{sensor?.overallSensorConfidence || 98}%</strong>
-            </div>
-            <div className="flex justify-between">
-              <span>Persistence State:</span>
-              <strong className="text-cyan-300">{a.persistenceDurationSec > 0 ? `${a.persistenceDurationSec}s active` : '0s (Nominal)'}</strong>
-            </div>
-          </div>
         </div>
 
-        {/* Right: Factor Contributions */}
-        <div className="lg:col-span-2 aerospace-panel p-6 space-y-4">
-          <div className="flex items-center justify-between">
-            <h3 className="text-xs font-mono font-bold text-slate-300 uppercase">
-              EXPLAINABLE AI (XAI): HORIZONTAL PARAMETER CONTRIBUTION BREAKDOWN
-            </h3>
-            <span className="text-[10px] font-mono text-slate-500">
-              Why was this anomaly score computed?
-            </span>
-          </div>
-
-          <p className="text-xs text-slate-400">
-            Percentage attribution indicating which physical telemetry channels diverge most significantly from the physics-informed grey-box nominal envelope.
-          </p>
-
-          <ExplainabilityBar factors={a.contributingFactors} />
+        <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono">
+          <span className="px-2.5 py-1 rounded-lg bg-[#F4F7F6] border border-[#DCE5E3] text-[#142F36]">
+            Model: <strong>{t.model_version}</strong>
+          </span>
+          <span className="px-2.5 py-1 rounded-lg bg-[#F4F7F6] border border-[#DCE5E3] text-[#142F36]">
+            Dataset: <strong>{t.dataset_version}</strong>
+          </span>
         </div>
       </div>
 
-      {/* Physics Residuals Verification Table */}
-      {physics && physics.residuals && (
-        <div className="aerospace-panel p-4 space-y-3">
-          <div className="flex items-center justify-between text-xs font-mono">
-            <span className="text-slate-300 font-bold uppercase flex items-center gap-1.5">
-              <Activity className="w-4 h-4 text-cyan-400" />
-              <span>PHYSICS-INFORMED GREY-BOX RESIDUAL GENERATOR [RESIDUAL = ACTUAL - EXPECTED]</span>
+      {/* Animated 5-Stage Data-Flow Inspector */}
+      <div className="vitrion-card p-5 space-y-4">
+        <div className="flex items-center justify-between">
+          <h2 className="font-display text-sm font-bold text-[#142F36]">
+            Interactive Data-Flow Pipeline (Click any stage to inspect)
+          </h2>
+          <span className="text-[11px] font-mono text-[#536B73]">
+            Read-only audit of existing models
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-5 gap-2.5 items-stretch">
+          {stages.map((st, idx) => {
+            const Icon = st.icon;
+            const active = activeStage === st.id;
+            return (
+              <div key={st.id} className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setActiveStage(st.id)}
+                  className={`flex-1 p-3.5 rounded-xl border text-left transition ${
+                    active
+                      ? 'bg-[#DDF5EC] border-[#0D9488] shadow-sm'
+                      : 'bg-[#F4F7F6] border-[#DCE5E3] hover:border-[#0D9488]/50'
+                  }`}
+                >
+                  <div className="flex items-center gap-2">
+                    <Icon className={`w-4 h-4 ${active ? 'text-[#0F766E]' : 'text-[#536B73]'}`} />
+                    <span className="text-xs font-display font-bold text-[#142F36]">{st.label}</span>
+                  </div>
+                  <div className="text-[11px] font-mono text-[#536B73] mt-1">{st.subtitle}</div>
+                </button>
+                {idx < stages.length - 1 && (
+                  <ArrowRight className="w-4 h-4 text-[#0D9488] hidden sm:block shrink-0" />
+                )}
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Stage Inspector Detail Panel */}
+        <div className="p-4 rounded-xl bg-[#F9FBFA] border border-[#DCE5E3] text-xs space-y-2">
+          {activeStage === 'telemetry' && (
+            <>
+              <div className="font-mono font-bold text-[#0F766E] uppercase">Stage 1 · Model Input Overview</div>
+              <p className="text-[#536B73]">
+                Ingesting 26 synthetic parameters from <code className="font-mono text-[#142F36]">{t.source_type}</code> ({t.dataset_version}) at {t.rpm} RPM, {t.engine_load}% torque load, {t.altitude} ft altitude, and {t.ambient_temperature}°C ambient temperature.
+              </p>
+            </>
+          )}
+          {activeStage === 'validation' && (
+            <>
+              <div className="font-mono font-bold text-[#0F766E] uppercase">Stage 2 · Signal Integrity & Damping</div>
+              <p className="text-[#536B73]">
+                Sensor validator checked {sensor.validChannelCount} healthy, {sensor.suspectChannelCount} suspect/drift, and {sensor.failedChannelCount} failed/frozen channels. Overall sensor confidence is <strong>{sensorConf}%</strong>. When confidence drops below 70% with a SENSOR_ANOMALY tag, anomaly z-scores are damped by 0.55× to curb false engine alerts.
+              </p>
+            </>
+          )}
+          {activeStage === 'analysis' && (
+            <>
+              <div className="font-mono font-bold text-[#5B46C4] uppercase">Stage 3 · Grey-Box Residuals & Persistence Filter</div>
+              <p className="text-[#536B73]">
+                Validity envelope: <strong>{physics.validityRegion}</strong> (confidence {physics.modelConfidence}%). Hybrid anomaly score is <strong>{anomalies.score}</strong> ({anomalies.classification}) with N=3 frame temporal persistence ({anomalies.persistenceDurationSec}s active).
+              </p>
+            </>
+          )}
+          {activeStage === 'visualization' && (
+            <>
+              <div className="font-mono font-bold text-[#0F766E] uppercase">Stage 4 · Synchronized Visual Rendering</div>
+              <p className="text-[#536B73]">
+                Shared store pushes synchronized state to the 3D WebGL Digital Twin, 26-channel Pulse Intelligence charts, and Component Health Explorer without modifying underlying thresholds.
+              </p>
+            </>
+          )}
+          {activeStage === 'report' && (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className="font-mono font-bold text-[#0F766E] uppercase">Stage 5 · Reproducible Research Artifact</div>
+                <p className="text-[#536B73]">
+                  Export snapshots, selected charts, recorded residuals, and explicit disclaimers as PDF, CSV, JSON, or printable HTML.
+                </p>
+              </div>
+              <Link href="/reports" className="px-3 py-1.5 rounded-lg bg-[#0D9488] text-white font-semibold">
+                Open Report Generator →
+              </Link>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Factor Attribution & Physics Residuals */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <div className="lg:col-span-5 vitrion-card p-5 space-y-4">
+          <div className="flex items-center justify-between">
+            <h2 className="font-display text-sm font-bold text-[#142F36]">
+              Anomaly Factor Attribution
+            </h2>
+            <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-[#EDE9FE] text-[#5B46C4]">
+              {anomalies.classification} ({anomalies.score})
             </span>
-            <span className="text-slate-500">Nominal 1-Sigma Thresholds</span>
+          </div>
+          <ExplainabilityBar factors={anomalies.contributingFactors} />
+          <div className="p-3 rounded-lg bg-[#F4F7F6] border border-[#DCE5E3] text-[11px] text-[#536B73]">
+            <strong className="text-[#142F36]">Uncertainty Note:</strong> {anomalies.modelType}. Data quality: {anomalies.dataQuality}%.
+          </div>
+        </div>
+
+        <div className="lg:col-span-7 vitrion-card p-5 space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="font-display text-sm font-bold text-[#142F36]">
+              First-Principles Grey-Box Residuals (Actual − Expected)
+            </h2>
+            <span className="text-[11px] font-mono text-[#536B73]">
+              Threshold: |z| ≥ 1.8σ diverging
+            </span>
           </div>
 
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs font-mono text-slate-300">
-              <thead className="bg-slate-900/90 text-slate-400 border-b border-slate-800 uppercase text-[10px]">
+            <table className="w-full text-left text-xs font-mono">
+              <thead className="bg-[#F4F7F6] text-[#536B73] border-b border-[#DCE5E3] text-[10px] uppercase">
                 <tr>
-                  <th className="py-2 px-3">Telemetry Parameter</th>
-                  <th className="py-2 px-3">Actual Value</th>
-                  <th className="py-2 px-3">Physics Expected</th>
-                  <th className="py-2 px-3">Raw Residual</th>
-                  <th className="py-2 px-3">Normalized (Z)</th>
-                  <th className="py-2 px-3 text-right">Trend / State</th>
+                  <th className="py-2 px-3">Parameter</th>
+                  <th className="py-2 px-3">Actual</th>
+                  <th className="py-2 px-3">Expected</th>
+                  <th className="py-2 px-3">Residual</th>
+                  <th className="py-2 px-3">z-Score</th>
+                  <th className="py-2 px-3 text-right">Trend</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800/60">
-                {physics.residuals.map((r) => {
-                  const isHigh = Math.abs(r.normalizedResidual) > 1.8;
-                  return (
-                    <tr key={r.parameter} className={isHigh ? 'bg-rose-950/20' : 'hover:bg-slate-800/30'}>
-                      <td className="py-2 px-3 text-white font-medium">{r.label}</td>
-                      <td className="py-2 px-3 font-bold text-cyan-300">{r.actual} {r.unit}</td>
-                      <td className="py-2 px-3 text-slate-400">{r.expected} {r.unit}</td>
-                      <td className={`py-2 px-3 font-bold ${isHigh ? 'text-rose-400' : 'text-slate-300'}`}>
-                        {r.residual > 0 ? `+${r.residual}` : r.residual} {r.unit}
-                      </td>
-                      <td className="py-2 px-3">
-                        <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
-                          isHigh ? 'bg-rose-500/20 text-rose-300 border border-rose-500/40' : 'text-slate-400'
-                        }`}>
-                          {r.normalizedResidual}σ
-                        </span>
-                      </td>
-                      <td className="py-2 px-3 text-right">
-                        <span className={`text-[10px] font-bold ${r.trend === 'DIVERGING' ? 'text-amber-400' : 'text-emerald-400'}`}>
-                          {r.trend}
-                        </span>
-                      </td>
-                    </tr>
-                  );
-                })}
+              <tbody className="divide-y divide-[#DCE5E3]/70">
+                {physics.residuals.map((r) => (
+                  <tr key={r.parameter} className="hover:bg-[#F9FBFA]">
+                    <td className="py-2 px-3 font-semibold text-[#142F36]">{r.label}</td>
+                    <td className="py-2 px-3">{r.actual} {r.unit}</td>
+                    <td className="py-2 px-3 text-[#536B73]">{r.expected} {r.unit}</td>
+                    <td className="py-2 px-3">
+                      {r.residual > 0 ? `+${r.residual}` : r.residual} {r.unit}
+                    </td>
+                    <td className={`py-2 px-3 font-bold ${Math.abs(r.normalizedResidual) >= 2.5 ? 'text-[#B4232E]' : Math.abs(r.normalizedResidual) >= 1.8 ? 'text-[#9A5B0B]' : 'text-[#0F766E]'}`}>
+                      {r.normalizedResidual > 0 ? `+${r.normalizedResidual}` : r.normalizedResidual}σ
+                    </td>
+                    <td className="py-2 px-3 text-right">
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${r.trend === 'DIVERGING' ? 'bg-[#FEF3C7] text-[#9A5B0B]' : 'bg-[#DDF5EC] text-[#0F766E]'}`}>
+                        {r.trend}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
               </tbody>
             </table>
           </div>
         </div>
-      )}
+      </div>
+
+      {/* Recorded Evidence & Alternative Hypotheses */}
+      <div className="vitrion-card p-5 space-y-4">
+        <div className="flex items-center justify-between">
+          <h2 className="font-display text-sm font-bold text-[#142F36]">
+            Active Classifier Evidence & Alternative Hypotheses
+          </h2>
+          <Activity className="w-4 h-4 text-[#0D9488]" />
+        </div>
+
+        {faults.length === 0 ? (
+          <div className="p-4 rounded-xl bg-[#F4F7F6] border border-[#DCE5E3] text-xs text-[#536B73]">
+            No active diagnostic fault class triggered. Inject a scenario in the Virtual Research Lab to inspect differential evidence and competing hypotheses.
+          </div>
+        ) : (
+          <div className="space-y-4">
+            {faults.map((f) => (
+              <div key={f.id} className="p-4 rounded-xl bg-[#F9FBFA] border border-[#DCE5E3] space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <AlertTriangle className="w-4 h-4 text-[#B4232E]" />
+                    <span className="font-display font-bold text-sm text-[#142F36]">{f.faultName}</span>
+                  </div>
+                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-[#FEE2E2] text-[#B4232E]">
+                    Rule Score: {f.probability}% · {f.severity}
+                  </span>
+                </div>
+
+                <p className="text-xs text-[#536B73]">{f.explanation}</p>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                  <div className="p-3 rounded-lg bg-white border border-[#DCE5E3] space-y-1.5">
+                    <div className="font-mono font-bold text-[10px] text-[#0F766E] uppercase">Recorded Evidence</div>
+                    <ul className="list-disc pl-4 space-y-1 text-[#142F36]">
+                      {(f.evidence ?? f.detectedParameters).map((ev) => (
+                        <li key={ev}>{ev}</li>
+                      ))}
+                    </ul>
+                  </div>
+
+                  <div className="p-3 rounded-lg bg-white border border-[#DCE5E3] space-y-1.5">
+                    <div className="font-mono font-bold text-[10px] text-[#5B46C4] uppercase">Alternative Hypotheses Considered</div>
+                    {f.alternativeHypotheses && f.alternativeHypotheses.length > 0 ? (
+                      f.alternativeHypotheses.map((alt) => (
+                        <div key={alt.faultName} className="text-[11px] text-[#536B73]">
+                          <strong className="text-[#142F36]">{alt.faultName} ({alt.probability}%):</strong> {alt.rationale}
+                        </div>
+                      ))
+                    ) : (
+                      <div className="text-[11px] text-[#536B73]">No competing hypotheses logged.</div>
+                    )}
+                  </div>
+                </div>
+
+                {f.dataLimitations && (
+                  <div className="text-[11px] font-mono text-[#9A5B0B] flex items-start gap-1.5">
+                    <Info className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                    <span>Model Limitation: {f.dataLimitations}</span>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

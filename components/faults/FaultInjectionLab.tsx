@@ -2,402 +2,370 @@
 
 import React, { useState } from 'react';
 import { useAppState } from '@/lib/useAppState';
-import { injectFault, clearFault } from '@/lib/store';
+import {
+  injectFault,
+  clearFault,
+  toggleSimulation,
+  setSimulationSeed,
+  setResearchNotes,
+  saveResearchSession,
+  resetToDefaults,
+} from '@/lib/store';
+import { estimateExpectedState } from '@/lib/engine/physicsModel';
 import { ActiveFaultType } from '@/lib/types';
 import {
-  Flame,
-  Droplets,
-  Thermometer,
-  Gauge,
-  Radio,
-  AlertOctagon,
-  RotateCw,
-  Zap,
-  Activity,
+  FlaskConical,
+  Play,
+  Pause,
   RotateCcw,
+  Save,
+  Download,
   CheckCircle2,
-  Info,
-  Clock,
-  Sliders,
   ShieldAlert,
+  Sparkles,
 } from 'lucide-react';
 
-interface FaultOption {
+interface FaultPreset {
   type: ActiveFaultType;
   name: string;
-  isPrimary?: boolean;
-  affectedCylinder?: number | string;
-  affectedParameter: string;
-  description: string;
   subsystem: string;
-  expectedSymptom: string;
-  expectedLeadTimeSec: number;
-  expectedDiagnosis: string;
-  expectedRecommendation: string;
-  icon: React.ComponentType<{ className?: string }>;
-  accentColor: string;
+  description: string;
+  tag: string;
 }
 
-const FAULT_OPTIONS: FaultOption[] = [
+const FAULT_PRESETS: FaultPreset[] = [
   {
     type: 'GRADUAL_INJECTOR_DEGRADATION',
-    name: 'Gradual Cylinder 3 Injector Degradation (Primary Demo)',
-    isPrimary: true,
-    affectedCylinder: 3,
-    affectedParameter: 'Cylinder 3 EGT (+46°C) & Fuel Flow (+8%)',
-    description: 'Simulates progressive restriction and spray fouling on Cylinder 3 nozzle, driving local lean burn and FADEC global rich trim compensation.',
+    name: 'Cyl 3 Injector Degradation (Benchmark)',
     subsystem: 'Fuel Injection & Combustion',
-    expectedSymptom: 'Cyl 3 EGT rises +46°C above peer cylinders; fuel flow rises +8%; vibration RMS rises +14%.',
-    expectedLeadTimeSec: 120,
-    expectedDiagnosis: 'Likely fault: Cylinder 3 injector degradation (82% Conf). Alt: EGT sensor drift (31%).',
-    expectedRecommendation: 'Inspect injector and validate EGT sensor before next endurance mission.',
-    icon: Droplets,
-    accentColor: 'from-cyan-600 via-blue-600 to-indigo-600',
-  },
-  {
-    type: 'MISFIRE',
-    name: 'Sudden Cylinder 3 Misfire',
-    affectedCylinder: 3,
-    affectedParameter: 'Cylinder 3 EGT (-220°C) & Vibration RMS (>7.0 mm/s)',
-    description: 'Instantaneous ignition or injection failure on single cylinder inducing acute rotational torque unbalance.',
-    subsystem: 'Combustion System',
-    expectedSymptom: 'Sharp EGT drop (-220°C) with synchronized 0.5x rotational vibration harmonic surge.',
-    expectedLeadTimeSec: 15,
-    expectedDiagnosis: 'Cylinder #3 Misfire (94% Conf). Alt: Complete injector solenoid failure.',
-    expectedRecommendation: 'Immediate engine shutdown. Inspect spark plug and ignition coil on Cylinder 3.',
-    icon: Flame,
-    accentColor: 'from-rose-600 to-red-700',
-  },
-  {
-    type: 'LUBRICATION_ISSUE',
-    name: 'Oil Pressure Hydraulic Decay',
-    affectedCylinder: 'ALL',
-    affectedParameter: 'Oil Pressure (< 1.5 bar) & Oil Temp (> 120°C)',
-    description: 'Loss of hydraulic gallery pressure threatening hydrodynamic fluid film collapse in crankshaft journal bearings.',
-    subsystem: 'Lubrication System',
-    expectedSymptom: 'Pressure drops to <1.5 bar with progressive oil temperature surge.',
-    expectedLeadTimeSec: 30,
-    expectedDiagnosis: 'Low Lubrication System Pressure (96% Conf). Alt: Relief valve stuck open.',
-    expectedRecommendation: 'Ground engine immediately. Inspect oil pump and scavenge filter element.',
-    icon: Gauge,
-    accentColor: 'from-amber-600 to-rose-700',
+    description: 'Progressive nozzle restriction: Cyl 3 EGT +46°C, fuel trim +8%, vibration +14%.',
+    tag: 'Primary Benchmark',
   },
   {
     type: 'OVERHEATING',
-    name: 'Coupled Thermal Overheating Trend',
-    affectedCylinder: 'ALL',
-    affectedParameter: 'Average CHT (> 145°C) & Oil Temp (> 118°C)',
-    description: 'Convective heat dissipation breakdown due to cooling radiator matrix blockage or stuck airflow shutter.',
-    subsystem: 'Cooling & Thermal Management',
-    expectedSymptom: 'Simultaneous upward climb in cylinder head temperatures and lubricant oil temperature.',
-    expectedLeadTimeSec: 90,
-    expectedDiagnosis: 'Engine Thermal Overheating Trend (91% Conf). Alt: Radiator cowl shutter failure.',
-    expectedRecommendation: 'Enrich mixture, reduce climb throttle, and check cooling airflow matrix.',
-    icon: Thermometer,
-    accentColor: 'from-orange-600 to-rose-600',
+    name: 'Coupled Thermal Overheating',
+    subsystem: 'Cooling & Thermal',
+    description: 'Cooling heat-rejection loss raising CHT, EGT, and sump oil temperature.',
+    tag: 'Thermal',
+  },
+  {
+    type: 'LUBRICATION_ISSUE',
+    name: 'Lubrication Pressure Decay',
+    subsystem: 'Lubrication',
+    description: 'Oil gallery pressure drop below 2.0 bar with elevated friction heating.',
+    tag: 'Hydraulic',
   },
   {
     type: 'ABNORMAL_VIBRATION',
-    name: 'Rotating Assembly Structural Vibration Increase',
-    affectedCylinder: 'ALL',
-    affectedParameter: 'Vibration RMS (> 7.5 mm/s)',
-    description: 'High dynamic unbalance or propeller pitch unbalance exceeding continuous structural fatigue limits.',
+    name: 'Rotating Assembly Vibration',
     subsystem: 'Crankshaft & Propeller',
-    expectedSymptom: 'Broadband vibration RMS climbs > 7.5 mm/s across constant RPM loiter.',
-    expectedLeadTimeSec: 60,
-    expectedDiagnosis: 'High Rotating Assembly Vibration (88% Conf). Alt: Propeller mass unbalance.',
-    expectedRecommendation: 'Perform dynamic propeller rebalancing and inspect reduction gearbox dog teeth.',
-    icon: RotateCw,
-    accentColor: 'from-purple-600 to-indigo-700',
+    description: 'Crankcase RMS vibration spike (> 6.5 mm/s) simulating unbalance.',
+    tag: 'Mechanical',
+  },
+  {
+    type: 'MISFIRE',
+    name: 'Cylinder 3 Misfire',
+    subsystem: 'Combustion',
+    description: 'Exhaust gas temperature drop on Cylinder 3 with torsional vibration surge.',
+    tag: 'Combustion',
   },
   {
     type: 'SENSOR_DRIFT',
-    name: 'EGT Cylinder #2 Thermocouple Drift (+1°C/min)',
-    affectedCylinder: 2,
-    affectedParameter: 'EGT 2 Monotonic Drift',
-    description: 'Gradual instrumentation decalibration decoupled from cylinder head thermals and adjacent cylinders.',
+    name: 'Thermocouple Monotonic Drift',
     subsystem: 'Sensors & Instrumentation',
-    expectedSymptom: 'Slow upward drift on single EGT while CHT 2 and peer cylinders remain completely stable.',
-    expectedLeadTimeSec: 180,
-    expectedDiagnosis: 'Thermocouple Sensor Monotonic Drift (89% Conf). Classified as SENSOR_ANOMALY.',
-    expectedRecommendation: 'Recalibrate Type-K thermocouple lead and junction reference compensator.',
-    icon: Activity,
-    accentColor: 'from-teal-600 to-cyan-600',
+    description: 'Decoupled EGT2/CHT2 drift testing sensor-vs-engine disambiguation.',
+    tag: 'Sensor Study',
   },
   {
     type: 'FROZEN_SENSOR',
-    name: 'Frozen Transducer Output (Zero Entropy)',
-    affectedCylinder: 'ALL',
-    affectedParameter: 'Oil Pressure Transducer (Static 3.8 bar)',
-    description: 'Sensor reading remains strictly identical over consecutive frames while throttle and RPM vary.',
+    name: 'Frozen Oil Pressure Transducer',
     subsystem: 'Sensors & Instrumentation',
-    expectedSymptom: 'Zero numerical delta across 15+ frames under variable engine operating conditions.',
-    expectedLeadTimeSec: 45,
-    expectedDiagnosis: 'Transducer Signal Frozen (90% Conf). Classified as SENSOR_ANOMALY.',
-    expectedRecommendation: 'Inspect analog signal conditioning board and check for ADC latch-up.',
-    icon: Radio,
-    accentColor: 'from-slate-600 to-zinc-700',
-  },
-  {
-    type: 'CAN_DROPOUT',
-    name: 'Avionics CAN Bus Frame Timeout / Dropout',
-    affectedCylinder: 'ALL',
-    affectedParameter: 'CAN Frame Missing Flag',
-    description: 'Simulates dropped communication frames or cable shielding EMI interference.',
-    subsystem: 'Avionics Communications',
-    expectedSymptom: 'CAN timeout indicator trips and bus frame load drops.',
-    expectedLeadTimeSec: 10,
-    expectedDiagnosis: 'Avionics CAN Bus Frame Timeout (95% Conf). Classified as COMM_ANOMALY.',
-    expectedRecommendation: 'Inspect 120Ω bus termination and physical harness shielding integrity.',
-    icon: AlertOctagon,
-    accentColor: 'from-yellow-600 to-amber-700',
+    description: 'Zero-entropy stuck reading triggering frozen-sensor flagging after 15 ticks.',
+    tag: 'Sensor Study',
   },
   {
     type: 'ELECTRICAL_FAULT',
-    name: 'Alternator Circuit Failure & Battery Degradation',
-    affectedCylinder: 'ALL',
-    affectedParameter: 'Bus Voltage (< 22.0V) & Current (< 2A)',
-    description: 'Alternator generation failure causing FADEC bus voltage to sag onto battery depletion discharge curve.',
-    subsystem: 'Electrical & FADEC Bus',
-    expectedSymptom: 'Bus voltage drops below 24.0V while alternator current drops to near zero.',
-    expectedLeadTimeSec: 60,
-    expectedDiagnosis: 'Alternator Charging Circuit Anomaly (92% Conf). Alt: Main bus short circuit.',
-    expectedRecommendation: 'Inspect alternator drive belt and replace master voltage regulator module.',
-    icon: Zap,
-    accentColor: 'from-amber-500 to-yellow-600',
+    name: 'Alternator & 28V Bus Sag',
+    subsystem: 'Electrical & Bus',
+    description: 'Bus voltage drop to 21.8 V with collapsed alternator output.',
+    tag: 'Electrical',
+  },
+  {
+    type: 'CAN_DROPOUT',
+    name: 'CAN 2.0B Bus Frame Dropout',
+    subsystem: 'CAN Communications',
+    description: 'Simulated bus link timeout setting missing_data_flag = true.',
+    tag: 'Comm Loss',
   },
 ];
 
 export const FaultInjectionLab: React.FC = () => {
   const state = useAppState();
-  const activeType = state.activeFault.type;
   const [severity, setSeverity] = useState(0.85);
-  const [rampDuration, setRampDuration] = useState(30);
+  const [rampDuration, setRampDuration] = useState(25);
+  const [sessionName, setSessionName] = useState('');
+  const [savedNotice, setSavedNotice] = useState<string | null>(null);
+
+  const t = state.currentTelemetry;
+  const expected = estimateExpectedState(
+    t.rpm,
+    t.throttle,
+    t.engine_load,
+    t.altitude,
+    t.ambient_temperature,
+    t.ambient_pressure,
+    state.coefficients
+  );
+
+  const handleSaveSession = () => {
+    const rec = saveResearchSession(
+      sessionName || `Lab ${state.activeFault.type} (Seed ${state.simulationSeed})`,
+      state.researchNotes
+    );
+    setSavedNotice(`Saved session "${rec.name}" (${rec.summary.frameCount} frames)`);
+    setSessionName('');
+    setTimeout(() => setSavedNotice(null), 3000);
+  };
+
+  const handleExportLabJson = () => {
+    const payload = {
+      exportedAt: new Date().toISOString(),
+      environment: 'VITRION 3.0 Isolated Synthetic Research Lab',
+      seed: state.simulationSeed,
+      activeFault: state.activeFault,
+      telemetry: t,
+      expectedBaseline: expected,
+      health: state.health,
+      anomalies: state.anomalies,
+      faults: state.faults,
+      notes: state.researchNotes,
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `vitrion-lab-experiment-seed-${state.simulationSeed}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   return (
     <div className="space-y-6">
-      {/* Research & Safety Notice */}
-      <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs font-mono text-amber-300 flex items-start gap-2.5">
-        <ShieldAlert className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
-        <div>
-          <strong className="text-white uppercase font-bold">Research & Demonstration Control Bench:</strong>{' '}
-          Fault injection capabilities are strictly for simulated synthetic verification and algorithmic benchmarking. They do not interface with live flight hardware and are never exposed as operational ground-station commands.
+      <div className="vitrion-card p-3.5 border-[#E9A23B]/45 bg-[#FFFDF8] text-xs font-mono text-[#9A5B0B] flex items-center gap-2">
+        <ShieldAlert className="w-4 h-4 shrink-0" />
+        <span>
+          ISOLATED RESEARCH ENVIRONMENT: All scenarios mutate synthetic test-bench equations only. Zero connection to physical engines or operational flight hardware.
+        </span>
+      </div>
+
+      {/* Seed, Playback & Ramp Controls */}
+      <div className="vitrion-card p-5 grid grid-cols-1 md:grid-cols-4 gap-4 items-end">
+        <label className="space-y-1 text-xs font-mono">
+          <span className="text-[10px] text-[#536B73] uppercase block">Deterministic Seed</span>
+          <input
+            type="number"
+            min={1}
+            value={state.simulationSeed}
+            onChange={(e) => setSimulationSeed(Number(e.target.value) || 202609)}
+            className="w-full px-3 py-2 rounded-lg bg-[#F4F7F6] border border-[#DCE5E3] text-[#142F36] font-bold"
+          />
+        </label>
+
+        <label className="space-y-1 text-xs font-mono">
+          <span className="text-[10px] text-[#536B73] uppercase block">
+            Severity ({Math.round(severity * 100)}%)
+          </span>
+          <input
+            type="range"
+            min={0.2}
+            max={1.0}
+            step={0.05}
+            value={severity}
+            onChange={(e) => setSeverity(parseFloat(e.target.value))}
+            className="w-full accent-[#0D9488]"
+          />
+        </label>
+
+        <label className="space-y-1 text-xs font-mono">
+          <span className="text-[10px] text-[#536B73] uppercase block">
+            Ramp Duration ({rampDuration} ticks)
+          </span>
+          <input
+            type="range"
+            min={5}
+            max={120}
+            step={5}
+            value={rampDuration}
+            onChange={(e) => setRampDuration(parseInt(e.target.value, 10))}
+            className="w-full accent-[#7865DB]"
+          />
+        </label>
+
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={toggleSimulation}
+            className="px-3 py-2 rounded-lg text-xs font-mono font-semibold bg-[#DDF5EC] text-[#0F766E] border border-[#0D9488]/30 flex items-center gap-1"
+          >
+            {state.isSimulating ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+            <span>{state.isSimulating ? 'Pause' : 'Play'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={clearFault}
+            className="px-3 py-2 rounded-lg text-xs font-mono font-semibold bg-white text-[#142F36] border border-[#DCE5E3] hover:border-[#0D9488]"
+          >
+            Clear Fault
+          </button>
+          <button
+            type="button"
+            onClick={resetToDefaults}
+            className="px-3 py-2 rounded-lg text-xs font-mono font-semibold bg-[#F4F7F6] text-[#536B73] border border-[#DCE5E3] hover:text-[#142F36] flex items-center gap-1"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            <span>Reset</span>
+          </button>
         </div>
       </div>
 
-      {/* Active Injection Status Bar */}
-      <div
-        className={`p-5 rounded-xl border transition-all duration-300 ${
-          activeType !== 'NONE'
-            ? 'bg-rose-950/30 border-rose-500/50 shadow-lg'
-            : 'bg-[#0b1220] border-slate-800'
-        }`}
-      >
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
+      {/* Scenario Cards */}
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        {FAULT_PRESETS.map((preset) => {
+          const isActive = state.activeFault.type === preset.type;
+          return (
             <div
-              className={`p-2.5 rounded-lg border ${
-                activeType !== 'NONE'
-                  ? 'bg-rose-500/20 border-rose-500 text-rose-300 animate-pulse'
-                  : 'bg-slate-800 border-slate-700 text-slate-400'
+              key={preset.type}
+              className={`vitrion-card p-4 flex flex-col justify-between space-y-3 transition ${
+                isActive ? 'border-[#DC525D] ring-2 ring-[#DC525D]/15 bg-[#FFF9F9]' : ''
               }`}
             >
-              {activeType !== 'NONE' ? <AlertOctagon className="w-6 h-6" /> : <CheckCircle2 className="w-6 h-6 text-emerald-400" />}
-            </div>
-            <div>
-              <div className="text-[11px] font-mono text-slate-400 uppercase font-bold">
-                Active Benchmark Profile:
-              </div>
-              <div className="text-base font-bold text-white flex items-center gap-2">
-                <span>{activeType !== 'NONE' ? activeType.replace(/_/g, ' ') : 'NOMINAL BASELINE (NO FAULT ACTIVE)'}</span>
-                {activeType !== 'NONE' && (
-                  <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-rose-500 text-white font-black animate-pulse">
-                    INJECTED
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-[#EDE9FE] text-[#5B46C4]">
+                    {preset.tag}
                   </span>
-                )}
+                  {isActive && (
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-[#FEE2E2] text-[#B4232E]">
+                      ACTIVE
+                    </span>
+                  )}
+                </div>
+                <h3 className="font-display font-bold text-sm text-[#142F36]">{preset.name}</h3>
+                <p className="text-xs text-[#536B73] leading-relaxed">{preset.description}</p>
               </div>
-              {state.activeFault.notes && (
-                <div className="text-xs text-rose-300/80 font-mono mt-0.5">{state.activeFault.notes}</div>
-              )}
-            </div>
-          </div>
 
-          <div className="flex items-center gap-3">
-            {activeType !== 'NONE' && (
               <button
-                onClick={() => clearFault()}
-                className="px-4 py-2 rounded-lg text-xs font-mono font-bold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 flex items-center gap-1.5 transition"
-              >
-                <RotateCcw className="w-4 h-4 text-cyan-400" />
-                <span>Clear / Restore Baseline</span>
-              </button>
-            )}
-          </div>
-        </div>
-
-        {/* Fault Execution Metadata if active */}
-        {activeType !== 'NONE' && (
-          <div className="mt-4 pt-4 border-t border-slate-800/80 grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs font-mono">
-            <div className="bg-slate-900/60 p-2 rounded">
-              <span className="text-slate-400 block text-[10px]">AFFECTED SUBSYSTEM</span>
-              <strong className="text-white">{state.activeFault.subsystem}</strong>
-            </div>
-            <div className="bg-slate-900/60 p-2 rounded">
-              <span className="text-slate-400 block text-[10px]">INJECTION SEVERITY</span>
-              <strong className="text-amber-400">{Math.round((state.activeFault.severity || 0.85) * 100)}%</strong>
-            </div>
-            <div className="bg-slate-900/60 p-2 rounded">
-              <span className="text-slate-400 block text-[10px]">START TIME (UTC)</span>
-              <strong className="text-slate-200">{state.activeFault.startedAt.slice(11, 19) || 'Active'}</strong>
-            </div>
-            <div className="bg-slate-900/60 p-2 rounded">
-              <span className="text-slate-400 block text-[10px]">AI ANOMALY SCORE</span>
-              <strong className={state.anomalies.score > 0.4 ? 'text-rose-400' : 'text-emerald-400'}>
-                {state.anomalies.score} ({state.anomalies.classification})
-              </strong>
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* Global Injection Tuning Controls */}
-      <div className="aerospace-panel p-4 space-y-3">
-        <div className="flex items-center justify-between text-xs font-mono">
-          <span className="text-slate-300 font-bold uppercase flex items-center gap-1.5">
-            <Sliders className="w-4 h-4 text-cyan-400" />
-            <span>INJECTION PARAMETER CONTROLS</span>
-          </span>
-          <span className="text-slate-500">Configurable before test execution</span>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs font-mono">
-          <div>
-            <div className="flex justify-between text-slate-400 mb-1">
-              <span>Severity Multiplier:</span>
-              <strong className="text-cyan-300">{Math.round(severity * 100)}%</strong>
-            </div>
-            <input
-              type="range"
-              min="0.3"
-              max="1.0"
-              step="0.05"
-              value={severity}
-              onChange={(e) => setSeverity(parseFloat(e.target.value))}
-              className="w-full accent-cyan-400 cursor-pointer"
-            />
-          </div>
-
-          <div>
-            <div className="flex justify-between text-slate-400 mb-1">
-              <span>Ramp Duration:</span>
-              <strong className="text-amber-300">{rampDuration} seconds</strong>
-            </div>
-            <input
-              type="range"
-              min="5"
-              max="120"
-              step="5"
-              value={rampDuration}
-              onChange={(e) => setRampDuration(parseInt(e.target.value, 10))}
-              className="w-full accent-amber-400 cursor-pointer"
-            />
-          </div>
-        </div>
-      </div>
-
-      {/* 9 Aerospace Failure Scenarios Grid */}
-      <div className="space-y-3">
-        <div className="flex items-center justify-between text-xs font-mono">
-          <span className="text-slate-300 font-bold uppercase">
-            AERO-PISTON BENCHMARK SCENARIO CATALOG ({FAULT_OPTIONS.length} FAILURE MODES)
-          </span>
-          <span className="text-cyan-400 font-bold">SELECT TO INJECT</span>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {FAULT_OPTIONS.map((opt) => {
-            const isCurrent = activeType === opt.type;
-            const Icon = opt.icon;
-
-            return (
-              <div
-                key={opt.type}
-                className={`aerospace-panel p-4 flex flex-col justify-between transition-all ${
-                  isCurrent
-                    ? 'border-rose-500 bg-rose-950/30 shadow-[0_0_15px_rgba(244,63,94,0.2)]'
-                    : opt.isPrimary
-                    ? 'border-cyan-500/60 bg-cyan-950/15 hover:border-cyan-400'
-                    : 'hover:border-slate-600'
+                type="button"
+                onClick={() =>
+                  injectFault(
+                    preset.type,
+                    `Lab Scenario (Seed ${state.simulationSeed}, Ramp ${rampDuration}s)`,
+                    severity,
+                    rampDuration
+                  )
+                }
+                className={`w-full py-2 rounded-lg text-xs font-mono font-semibold transition flex items-center justify-center gap-1.5 ${
+                  isActive
+                    ? 'bg-[#DC525D] text-white'
+                    : 'bg-[#F4F7F6] hover:bg-[#DDF5EC] text-[#142F36] hover:text-[#0F766E] border border-[#DCE5E3]'
                 }`}
               >
-                <div className="space-y-3">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-center gap-2.5">
-                      <div className={`p-2 rounded-lg bg-gradient-to-br ${opt.accentColor} text-white shadow`}>
-                        <Icon className="w-4 h-4" />
-                      </div>
-                      <div>
-                        {opt.isPrimary && (
-                          <span className="px-1.5 py-0.5 rounded text-[9px] font-mono bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 uppercase font-black block mb-0.5">
-                            PRIMARY DRDO DEMO SCENARIO
-                          </span>
-                        )}
-                        <h4 className="text-xs font-bold text-white leading-tight">{opt.name}</h4>
-                      </div>
-                    </div>
-                  </div>
+                <FlaskConical className="w-3.5 h-3.5" />
+                <span>{isActive ? 'Re-Inject with Current Params' : 'Run Synthetic Scenario'}</span>
+              </button>
+            </div>
+          );
+        })}
+      </div>
 
-                  <p className="text-[11px] text-slate-400 leading-relaxed">{opt.description}</p>
+      {/* Side-by-Side Recorded Result Comparison + Notes */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <div className="lg:col-span-7 vitrion-card p-5 space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="font-display text-sm font-bold text-[#142F36]">
+              Side-by-Side Comparison: Nominal Baseline vs Active Run
+            </h2>
+            <Sparkles className="w-4 h-4 text-[#5B46C4]" />
+          </div>
 
-                  <div className="bg-slate-900/80 p-2.5 rounded border border-slate-800 space-y-1.5 text-[11px] font-mono">
-                    <div>
-                      <span className="text-slate-500 block text-[10px]">AFFECTED CHANNEL:</span>
-                      <span className="text-cyan-300 font-semibold">{opt.affectedParameter}</span>
-                    </div>
-                    <div>
-                      <span className="text-slate-500 block text-[10px]">EXPECTED SYMPTOM:</span>
-                      <span className="text-slate-300 leading-tight block">{opt.expectedSymptom}</span>
-                    </div>
-                    <div className="flex items-center justify-between pt-1 border-t border-slate-800/80 text-[10px]">
-                      <span className="text-slate-500">LEAD TIME:</span>
-                      <strong className="text-amber-400">~{opt.expectedLeadTimeSec}s</strong>
-                    </div>
-                  </div>
-                </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs font-mono">
+              <thead className="bg-[#F4F7F6] text-[#536B73] border-b border-[#DCE5E3] text-[10px] uppercase">
+                <tr>
+                  <th className="py-2 px-3">Channel</th>
+                  <th className="py-2 px-3">Expected Baseline</th>
+                  <th className="py-2 px-3">Recorded Active</th>
+                  <th className="py-2 px-3 text-right">Delta</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#DCE5E3]/70">
+                {[
+                  { label: 'Cylinder 3 EGT', base: expected.egt_3, act: t.egt_3, unit: '°C' },
+                  { label: 'Average CHT', base: expected.cht_avg, act: t.cht_avg, unit: '°C' },
+                  { label: 'Fuel Flow Rate', base: expected.fuel_flow, act: t.fuel_flow, unit: 'L/h' },
+                  { label: 'Oil Pressure', base: expected.oil_pressure, act: t.oil_pressure, unit: 'bar' },
+                  { label: 'Vibration RMS', base: expected.vibration_rms, act: t.vibration_rms, unit: 'mm/s' },
+                  { label: 'Efficiency', base: expected.efficiency, act: t.efficiency, unit: '%' },
+                ].map((row) => {
+                  const delta = Math.round((row.act - row.base) * 100) / 100;
+                  return (
+                    <tr key={row.label}>
+                      <td className="py-2 px-3 font-semibold text-[#142F36]">{row.label}</td>
+                      <td className="py-2 px-3 text-[#536B73]">{row.base} {row.unit}</td>
+                      <td className="py-2 px-3 font-bold text-[#142F36]">{row.act} {row.unit}</td>
+                      <td className={`py-2 px-3 text-right font-bold ${Math.abs(delta) > 0.5 ? 'text-[#9A5B0B]' : 'text-[#0F766E]'}`}>
+                        {delta > 0 ? `+${delta}` : delta} {row.unit}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
 
-                <div className="pt-4 mt-3 border-t border-slate-800">
-                  <button
-                    onClick={() => {
-                      if (isCurrent) {
-                        clearFault();
-                      } else {
-                        injectFault(opt.type, opt.description, severity);
-                      }
-                    }}
-                    className={`w-full py-2 px-3 rounded text-xs font-mono font-bold flex items-center justify-center gap-1.5 transition ${
-                      isCurrent
-                        ? 'bg-rose-600 hover:bg-rose-500 text-white shadow'
-                        : opt.isPrimary
-                        ? 'bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white shadow-md border border-cyan-400/40'
-                        : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700'
-                    }`}
-                  >
-                    {isCurrent ? (
-                      <>
-                        <RotateCcw className="w-3.5 h-3.5" />
-                        <span>CLEAR FAULT</span>
-                      </>
-                    ) : (
-                      <>
-                        <Flame className="w-3.5 h-3.5" />
-                        <span>INJECT {opt.type.replace(/_/g, ' ')}</span>
-                      </>
-                    )}
-                  </button>
-                </div>
-              </div>
-            );
-          })}
+        <div className="lg:col-span-5 vitrion-card p-5 space-y-3">
+          <h2 className="font-display text-sm font-bold text-[#142F36]">
+            Experiment Notes & Session Export
+          </h2>
+          <input
+            type="text"
+            value={sessionName}
+            onChange={(e) => setSessionName(e.target.value)}
+            placeholder="Session label (optional)..."
+            className="w-full px-3 py-2 rounded-lg bg-[#F4F7F6] border border-[#DCE5E3] text-xs text-[#142F36]"
+          />
+          <textarea
+            rows={4}
+            value={state.researchNotes}
+            onChange={(e) => setResearchNotes(e.target.value)}
+            placeholder="Document hypothesis, seed observations, and anomalies..."
+            className="w-full px-3 py-2 rounded-lg bg-[#F4F7F6] border border-[#DCE5E3] text-xs text-[#142F36]"
+          />
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={handleSaveSession}
+              className="flex-1 py-2 px-3 rounded-lg bg-[#0D9488] hover:bg-[#0F766E] text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition"
+            >
+              <Save className="w-3.5 h-3.5" />
+              <span>Save Session</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleExportLabJson}
+              className="flex-1 py-2 px-3 rounded-lg bg-[#142F36] hover:bg-[#0F766E] text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Export Results</span>
+            </button>
+          </div>
+          {savedNotice && (
+            <div className="text-xs font-mono text-[#0F766E] flex items-center gap-1.5">
+              <CheckCircle2 className="w-4 h-4" />
+              <span>{savedNotice}</span>
+            </div>
+          )}
         </div>
       </div>
     </div>

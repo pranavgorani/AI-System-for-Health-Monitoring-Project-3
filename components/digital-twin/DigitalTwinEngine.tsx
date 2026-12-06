@@ -1,290 +1,432 @@
 'use client';
 
-import React, { useState } from 'react';
-import { SubsystemHealth, EngineTelemetry, HealthStatus } from '@/lib/types';
+import React, { useState, useSyncExternalStore, Component } from 'react';
+import dynamic from 'next/dynamic';
+import { SubsystemHealth, EngineTelemetry } from '@/lib/types';
 import {
-  Flame,
-  Droplets,
-  Gauge,
+  TWIN_PARTS,
+  TwinPartId,
+  getHealthHex,
+  getPartLiveSummary,
+} from './engineParts';
+import { EngineSvgFallback } from './EngineSvgFallback';
+import type { CameraPreset } from './Engine3DCanvas';
+import {
+  RotateCcw,
+  Maximize2,
+  Minimize2,
+  Layers,
+  Eye,
+  Tag,
   Thermometer,
-  Wind,
-  RotateCw,
-  Zap,
-  Activity,
+  HeartPulse,
   Radio,
+  Sparkles,
+  Box,
   X,
-  CheckCircle2,
-  AlertTriangle,
-  ArrowRight,
+  Info,
   ShieldCheck,
 } from 'lucide-react';
 
-interface SubsystemNode {
-  id: keyof Omit<SubsystemHealth, 'overall' | 'status' | 'confidence'>;
-  name: string;
-  category: string;
-  icon: React.ComponentType<{ className?: string }>;
-  telemetrySummary: string;
-  inspectionGuide: string;
+const Engine3DCanvas = dynamic(
+  () => import('./Engine3DCanvas').then((m) => m.Engine3DCanvas),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="w-full h-full flex items-center justify-center bg-[#F4F7F6] text-xs font-mono text-[#536B73]">
+        Initializing WebGL 3D Digital Twin...
+      </div>
+    ),
+  }
+);
+
+class WebGLErrorBoundary extends Component<
+  { children: React.ReactNode; fallback: React.ReactNode },
+  { hasError: boolean }
+> {
+  constructor(props: { children: React.ReactNode; fallback: React.ReactNode }) {
+    super(props);
+    this.state = { hasError: false };
+  }
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+  render() {
+    if (this.state.hasError) return this.props.fallback;
+    return this.props.children;
+  }
 }
 
-const SUBSYSTEM_DEFS: SubsystemNode[] = [
-  {
-    id: 'combustion',
-    name: 'Cylinder / Combustion Chamber',
-    category: 'Thermal & Power Generation',
-    icon: Flame,
-    telemetrySummary: 'CHT 1-4, EGT 1-4, Thermal Efficiency',
-    inspectionGuide: 'Inspect spark plug gaps, compression pressure, and bore condition.',
-  },
-  {
-    id: 'fuel_system',
-    name: 'Fuel Injection System',
-    category: 'Metering & Delivery',
-    icon: Droplets,
-    telemetrySummary: 'Fuel Flow (L/h), Injection Timing (°BTDC)',
-    inspectionGuide: 'Verify fuel rail pressure, filter differential, and injector spray pattern.',
-  },
-  {
-    id: 'lubrication',
-    name: 'Lubrication Circuit',
-    category: 'Hydraulic & Friction Management',
-    icon: Gauge,
-    telemetrySummary: 'Oil Pressure (bar), Oil Temperature (°C)',
-    inspectionGuide: 'Check oil filter for metal particulate, oil level, and pressure relief valve.',
-  },
-  {
-    id: 'cooling',
-    name: 'Thermal Cooling System',
-    category: 'Heat Exchangers & Liquid Jacket',
-    icon: Thermometer,
-    telemetrySummary: 'Coolant Flow, Ram-Air Radiator Delta',
-    inspectionGuide: 'Examine radiator duct airflow, coolant level, and water pump drive belt.',
-  },
-  {
-    id: 'exhaust',
-    name: 'Turbocharger & Exhaust Manifold',
-    category: 'Gas Dynamics & Scavenging',
-    icon: Wind,
-    telemetrySummary: 'Turbine Inlet Temp, Exhaust Gas Temp Avg',
-    inspectionGuide: 'Check wastegate linkage, turbo compressor wheel play, and manifold welds.',
-  },
-  {
-    id: 'crankshaft',
-    name: 'Crankshaft & Rotating Assembly',
-    category: 'Kinematics & Structural Dynamics',
-    icon: RotateCw,
-    telemetrySummary: 'Engine RPM, Vibration RMS (mm/s)',
-    inspectionGuide: 'Measure crankshaft journal clearance, torsional damper, and main bearings.',
-  },
-  {
-    id: 'propeller',
-    name: 'Propeller Reduction Interface',
-    category: 'Thrust Transmission',
-    icon: Activity,
-    telemetrySummary: 'Gearbox Ratio, Torsional Resonance Index',
-    inspectionGuide: 'Inspect gearbox dog clutch, propeller hub balance, and pitch governor.',
-  },
-  {
-    id: 'electrical',
-    name: 'Electrical & FADEC Power',
-    category: 'Avionics Power & Ignition',
-    icon: Zap,
-    telemetrySummary: 'Bus Voltage (28V), Alternator Current (A)',
-    inspectionGuide: 'Check alternator belt, master circuit breakers, and battery charge state.',
-  },
-  {
-    id: 'sensors',
-    name: 'Sensors & CAN Transceivers',
-    category: 'Data Acquisition & Telemetry',
-    icon: Radio,
-    telemetrySummary: 'CAN Bus Frames, Sensor Signal Plausibility',
-    inspectionGuide: 'Perform transducer zero-point calibration and inspect wiring harnesses.',
-  },
-];
+const subscribeEmpty = () => () => {};
+const getServerWebGLDefault = () => true;
+
+function detectWebGLSupport(): boolean {
+  if (typeof window === 'undefined') return true;
+  try {
+    const canvas = document.createElement('canvas');
+    return Boolean(
+      window.WebGLRenderingContext &&
+        (canvas.getContext('webgl2') || canvas.getContext('webgl') || canvas.getContext('experimental-webgl'))
+    );
+  } catch {
+    return false;
+  }
+}
 
 interface DigitalTwinEngineProps {
   health: SubsystemHealth;
   telemetry: EngineTelemetry;
+  initialPart?: TwinPartId | null;
+  compact?: boolean;
 }
 
-export const DigitalTwinEngine: React.FC<DigitalTwinEngineProps> = ({ health, telemetry }) => {
-  const [selectedSubsystem, setSelectedSubsystem] = useState<SubsystemNode | null>(null);
+export const DigitalTwinEngine: React.FC<DigitalTwinEngineProps> = ({
+  health,
+  telemetry,
+  initialPart = null,
+  compact = false,
+}) => {
+  const webglReady = useSyncExternalStore(subscribeEmpty, detectWebGLSupport, getServerWebGLDefault);
+  const [use2DFallback, setUse2DFallback] = useState(false);
+  const [selectedPart, setSelectedPart] = useState<TwinPartId | null>(initialPart ?? 'combustion');
+  const [explodeFactor, setExplodeFactor] = useState(0);
+  const [transparentShell, setTransparentShell] = useState(false);
+  const [showLabels, setShowLabels] = useState(true);
+  const [overlayMode, setOverlayMode] = useState<'health' | 'thermal' | 'titanium'>('health');
+  const [showSensors, setShowSensors] = useState(true);
+  const [showDataLinks, setShowDataLinks] = useState(true);
+  const [cameraPreset, setCameraPreset] = useState<CameraPreset>('isometric');
+  const [presetTrigger, setPresetTrigger] = useState(0);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(Boolean(initialPart));
 
-  const getStatusColor = (score: number) => {
-    if (score >= 90) return { text: 'text-emerald-400', bg: 'bg-emerald-500/10', border: 'border-emerald-500/40', fill: '#10b981', label: 'NORMAL' };
-    if (score >= 75) return { text: 'text-amber-400', bg: 'bg-amber-500/10', border: 'border-amber-500/40', fill: '#f59e0b', label: 'MONITOR' };
-    if (score >= 50) return { text: 'text-orange-400', bg: 'bg-orange-500/10', border: 'border-orange-500/40', fill: '#f97316', label: 'DEGRADED' };
-    return { text: 'text-rose-400', bg: 'bg-rose-500/10', border: 'border-rose-500/40', fill: '#ef4444', label: 'CRITICAL' };
+  const triggerPreset = (preset: CameraPreset) => {
+    setCameraPreset(preset);
+    setPresetTrigger((n) => n + 1);
   };
 
+  const handleSelect = (part: TwinPartId) => {
+    setSelectedPart(part);
+    setDrawerOpen(true);
+  };
+
+  const selectedDef = TWIN_PARTS.find((p) => p.id === selectedPart) ?? TWIN_PARTS[0];
+  const partMetrics = getPartLiveSummary(selectedDef.id, telemetry, health);
+  const partScore = (health[selectedDef.id] as number) ?? health.overall;
+  const partColor = getHealthHex(partScore);
+
+  const svgFallbackNode = (
+    <EngineSvgFallback
+      telemetry={telemetry}
+      health={health}
+      selectedPart={selectedPart}
+      onSelectPart={handleSelect}
+      exploded={explodeFactor > 0.25}
+      thermalMode={overlayMode === 'thermal'}
+    />
+  );
+
   return (
-    <div className="space-y-6">
-      {/* Schematic Overview Header */}
-      <div className="flex flex-wrap items-center justify-between gap-4 p-4 rounded-lg bg-[#0c1220] border border-slate-800">
-        <div>
-          <div className="flex items-center gap-2">
-            <span className="w-2.5 h-2.5 rounded-full bg-cyan-400 animate-pulse" />
-            <h3 className="text-sm font-mono font-bold text-white uppercase tracking-wider">
-              VIRTUAL AERO ENGINE TWIN ARCHITECTURE
-            </h3>
-          </div>
-          <p className="text-xs text-slate-400 mt-1">
-            Continuously synchronized model of 4-stroke turbocharged aero piston engine. Click any subsystem block for deep telemetry inspection.
-          </p>
-        </div>
-        <div className="flex items-center gap-2 text-xs font-mono">
-          <span className="px-2.5 py-1 rounded bg-slate-900 border border-slate-700 text-slate-300">
-            STATE: <strong className="text-cyan-400">{telemetry.flight_state}</strong>
-          </span>
-          <span className="px-2.5 py-1 rounded bg-slate-900 border border-slate-700 text-slate-300">
-            CONFIDENCE: <strong className="text-emerald-400">{health.confidence}%</strong>
-          </span>
-        </div>
-      </div>
-
-      {/* Subsystems Interactive Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {SUBSYSTEM_DEFS.map((sub) => {
-          const score = health[sub.id] as number;
-          const status = getStatusColor(score);
-          const Icon = sub.icon;
-
-          return (
-            <div
-              key={sub.id}
-              onClick={() => setSelectedSubsystem(sub)}
-              className={`aerospace-panel p-4 cursor-pointer hover:border-cyan-500/60 transition-all duration-200 group flex flex-col justify-between relative overflow-hidden ${
-                score < 75 ? 'border-amber-500/40' : ''
-              }`}
+    <div
+      className={`space-y-4 ${
+        isFullscreen
+          ? 'fixed inset-0 z-50 bg-[#F4F7F6] p-4 overflow-y-auto flex flex-col'
+          : ''
+      }`}
+    >
+      {/* Controls Bar */}
+      <div className="vitrion-card p-3.5 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {(['isometric', 'front', 'side', 'reset'] as CameraPreset[]).map((p) => (
+            <button
+              key={p}
+              type="button"
+              onClick={() => triggerPreset(p)}
+              className="px-2.5 py-1.5 rounded-lg text-[11px] font-mono font-semibold bg-[#F4F7F6] text-[#142F36] border border-[#DCE5E3] hover:border-[#0D9488] transition capitalize flex items-center gap-1"
             >
-              {/* Top Row: Icon & Status */}
-              <div>
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2.5">
-                    <div className={`p-2 rounded-lg border ${status.bg} ${status.border} ${status.text}`}>
-                      <Icon className="w-4 h-4" />
-                    </div>
-                    <div>
-                      <h4 className="text-xs font-bold text-white group-hover:text-cyan-300 transition">
-                        {sub.name}
-                      </h4>
-                      <span className="text-[10px] font-mono text-slate-500">
-                        {sub.category}
-                      </span>
-                    </div>
-                  </div>
-                  <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold border ${status.bg} ${status.border} ${status.text}`}>
-                    {status.label}
-                  </span>
-                </div>
+              {p === 'reset' && <RotateCcw className="w-3 h-3 text-[#0D9488]" />}
+              <span>{p}</span>
+            </button>
+          ))}
 
-                {/* Score & Progress Bar */}
-                <div className="mt-4 space-y-1.5">
-                  <div className="flex items-baseline justify-between text-xs font-mono">
-                    <span className="text-slate-400">Subsystem Health:</span>
-                    <span className={`font-bold ${status.text}`}>{score}%</span>
-                  </div>
-                  <div className="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden">
-                    <div
-                      className="h-full rounded-full transition-all duration-500"
-                      style={{ width: `${score}%`, backgroundColor: status.fill }}
-                    />
-                  </div>
-                </div>
-              </div>
+          <div className="h-5 w-px bg-[#DCE5E3] mx-1 hidden sm:block" />
 
-              {/* Bottom Quick Telemetry Summary */}
-              <div className="mt-4 pt-3 border-t border-slate-800/80 flex items-center justify-between text-[11px] font-mono text-slate-400">
-                <span className="truncate">{sub.telemetrySummary}</span>
-                <ArrowRight className="w-3.5 h-3.5 text-slate-500 group-hover:text-cyan-400 group-hover:translate-x-0.5 transition shrink-0 ml-2" />
-              </div>
-            </div>
-          );
-        })}
+          <label className="flex items-center gap-2 px-2.5 py-1 rounded-lg bg-[#F4F7F6] border border-[#DCE5E3] text-[11px] font-mono text-[#142F36]">
+            <Layers className="w-3.5 h-3.5 text-[#0D9488]" />
+            <span>Explode</span>
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.05}
+              value={explodeFactor}
+              onChange={(e) => setExplodeFactor(parseFloat(e.target.value))}
+              className="w-16 accent-[#0D9488]"
+              aria-label="Exploded view separation"
+            />
+          </label>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setTransparentShell(!transparentShell)}
+            className={`px-2.5 py-1.5 rounded-lg text-[11px] font-mono font-semibold border transition flex items-center gap-1 ${
+              transparentShell
+                ? 'bg-[#DDF5EC] text-[#0F766E] border-[#0D9488]/30'
+                : 'bg-white text-[#536B73] border-[#DCE5E3]'
+            }`}
+          >
+            <Eye className="w-3.5 h-3.5" />
+            <span>Shell</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowLabels(!showLabels)}
+            className={`px-2.5 py-1.5 rounded-lg text-[11px] font-mono font-semibold border transition flex items-center gap-1 ${
+              showLabels
+                ? 'bg-[#DDF5EC] text-[#0F766E] border-[#0D9488]/30'
+                : 'bg-white text-[#536B73] border-[#DCE5E3]'
+            }`}
+          >
+            <Tag className="w-3.5 h-3.5" />
+            <span>Labels</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() =>
+              setOverlayMode(
+                overlayMode === 'health'
+                  ? 'thermal'
+                  : overlayMode === 'thermal'
+                  ? 'titanium'
+                  : 'health'
+              )
+            }
+            className="px-2.5 py-1.5 rounded-lg text-[11px] font-mono font-semibold bg-[#EDE9FE] text-[#5B46C4] border border-[#7865DB]/30 transition flex items-center gap-1"
+          >
+            {overlayMode === 'thermal' ? (
+              <Thermometer className="w-3.5 h-3.5" />
+            ) : (
+              <HeartPulse className="w-3.5 h-3.5" />
+            )}
+            <span>Layer: {overlayMode.toUpperCase()}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setShowSensors(!showSensors);
+              setShowDataLinks(!showSensors);
+            }}
+            className={`px-2.5 py-1.5 rounded-lg text-[11px] font-mono font-semibold border transition flex items-center gap-1 ${
+              showSensors
+                ? 'bg-[#DDF5EC] text-[#0F766E] border-[#0D9488]/30'
+                : 'bg-white text-[#536B73] border-[#DCE5E3]'
+            }`}
+          >
+            <Radio className="w-3.5 h-3.5" />
+            <span>Sensors</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setUse2DFallback(!use2DFallback)}
+            className="px-2.5 py-1.5 rounded-lg text-[11px] font-mono font-semibold bg-white text-[#536B73] border border-[#DCE5E3] hover:text-[#142F36] transition flex items-center gap-1"
+          >
+            <Box className="w-3.5 h-3.5" />
+            <span>{use2DFallback ? '3D WebGL' : '2D Schematic'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setIsFullscreen(!isFullscreen)}
+            className="p-1.5 rounded-lg bg-[#F4F7F6] border border-[#DCE5E3] text-[#142F36]"
+            aria-label="Toggle 3D Fullscreen"
+          >
+            {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+          </button>
+        </div>
       </div>
 
-      {/* Subsystem Inspection Detail Modal */}
-      {selectedSubsystem && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in">
-          <div className="relative w-full max-w-2xl bg-[#0b1220] border border-cyan-500/50 rounded-xl shadow-2xl p-6 text-slate-200">
-            {/* Header */}
-            <div className="flex items-start justify-between border-b border-slate-800 pb-4 mb-4">
-              <div className="flex items-center gap-3">
-                <div className="p-2.5 rounded-lg bg-cyan-500/10 border border-cyan-500/30 text-cyan-400">
-                  <selectedSubsystem.icon className="w-5 h-5" />
-                </div>
+      {/* Main 3D Viewport + Component Inspector */}
+      <div className={`grid grid-cols-1 ${drawerOpen && !compact ? 'lg:grid-cols-12' : ''} gap-4 flex-1`}>
+        <div
+          className={`${
+            drawerOpen && !compact ? 'lg:col-span-8' : ''
+          } vitrion-card relative overflow-hidden ${
+            isFullscreen ? 'min-h-[540px] flex-1' : compact ? 'h-[360px]' : 'h-[480px]'
+          } bg-gradient-to-br from-[#FFFFFF] via-[#F4F7F6] to-[#E8F3F0]`}
+        >
+          {/* Top-Left Legend */}
+          <div className="absolute top-3 left-3 z-10 px-3 py-1.5 rounded-lg bg-white/90 backdrop-blur border border-[#DCE5E3] text-[10px] font-mono text-[#536B73] flex flex-wrap items-center gap-3">
+            <span className="font-bold text-[#142F36]">Educational 4-Cyl Generic Model</span>
+            <span className="flex items-center gap-1">
+              <span className="w-2 h-2 rounded-full bg-[#0D9488]" /> Nominal
+            </span>
+            <span className="flex items-center gap-1">
+              <span className="w-2 h-2 rounded-full bg-[#E9A23B]" /> Elevated
+            </span>
+            <span className="flex items-center gap-1">
+              <span className="w-2 h-2 rounded-full bg-[#DC525D]" /> Threshold
+            </span>
+          </div>
+
+          {!webglReady || use2DFallback ? (
+            svgFallbackNode
+          ) : (
+            <WebGLErrorBoundary fallback={svgFallbackNode}>
+              <Engine3DCanvas
+                telemetry={telemetry}
+                health={health}
+                selectedPart={selectedPart}
+                onSelectPart={handleSelect}
+                explodeFactor={explodeFactor}
+                transparentShell={transparentShell}
+                showLabels={showLabels}
+                overlayMode={overlayMode}
+                showSensors={showSensors}
+                showDataLinks={showDataLinks}
+                cameraPreset={cameraPreset}
+                presetTrigger={presetTrigger}
+                autoRotate={false}
+                onWebGLError={() => setUse2DFallback(true)}
+              />
+            </WebGLErrorBoundary>
+          )}
+
+          {/* Bottom-Left Quick Part Selector */}
+          <div className="absolute bottom-3 left-3 right-3 z-10 flex flex-wrap gap-1.5 pointer-events-auto">
+            {TWIN_PARTS.map((p) => {
+              const active = selectedPart === p.id;
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => handleSelect(p.id)}
+                  className={`px-2 py-1 rounded-md text-[10px] font-mono font-semibold border transition ${
+                    active
+                      ? 'bg-[#142F36] text-white border-[#142F36]'
+                      : 'bg-white/90 text-[#142F36] border-[#DCE5E3] hover:border-[#0D9488]'
+                  }`}
+                >
+                  {p.shortLabel}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Component Information Drawer */}
+        {drawerOpen && !compact && (
+          <div className="lg:col-span-4 vitrion-card p-5 flex flex-col justify-between space-y-4">
+            <div className="space-y-4">
+              <div className="flex items-start justify-between gap-2 border-b border-[#DCE5E3] pb-3">
                 <div>
-                  <span className="text-[10px] font-mono font-bold text-cyan-400 uppercase tracking-wider">
-                    Digital Twin Component Inspector
+                  <span className="text-[10px] font-mono font-bold text-[#0F766E] uppercase tracking-wider flex items-center gap-1">
+                    <Sparkles className="w-3 h-3" />
+                    <span>Component Telemetry Inspector</span>
                   </span>
-                  <h3 className="text-lg font-bold text-white">{selectedSubsystem.name}</h3>
+                  <h3 className="text-base font-display font-bold text-[#142F36] mt-0.5">
+                    {selectedDef.name}
+                  </h3>
+                  <p className="text-[11px] font-mono text-[#536B73]">{selectedDef.category}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setDrawerOpen(false)}
+                  className="p-1 rounded-lg text-[#536B73] hover:text-[#142F36] hover:bg-[#F4F7F6]"
+                  aria-label="Close Component Inspector"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* Health & Data Quality Pill */}
+              <div className="flex items-center justify-between p-3 rounded-xl bg-[#F4F7F6] border border-[#DCE5E3]">
+                <div>
+                  <div className="text-[10px] font-mono text-[#536B73] uppercase">
+                    Subsystem Health
+                  </div>
+                  <div className="text-2xl font-mono font-bold" style={{ color: partColor }}>
+                    {partScore}%
+                  </div>
+                </div>
+                <div className="text-right">
+                  <div className="text-[10px] font-mono text-[#536B73] uppercase">Data Quality</div>
+                  <div className="text-sm font-mono font-bold text-[#142F36]">
+                    {health.confidence}% ({telemetry.validation_status})
+                  </div>
                 </div>
               </div>
-              <button
-                onClick={() => setSelectedSubsystem(null)}
-                className="p-1 rounded text-slate-400 hover:text-white hover:bg-slate-800 transition"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
 
-            {/* Health Status & Metrics */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-4">
-              <div className="bg-slate-900/80 border border-slate-800 p-3 rounded-lg">
-                <div className="text-[10px] font-mono text-slate-400 uppercase">Health Score</div>
-                <div className="text-xl font-mono font-bold text-cyan-300">
-                  {health[selectedSubsystem.id] as number}%
+              {/* Live Synthetic Metrics */}
+              <div className="grid grid-cols-2 gap-2.5">
+                {partMetrics.map((m) => (
+                  <div
+                    key={m.label}
+                    className="p-2.5 rounded-lg bg-[#F9FBFA] border border-[#DCE5E3]"
+                  >
+                    <div className="text-[10px] font-mono text-[#536B73] uppercase">{m.label}</div>
+                    <div className="text-sm font-mono font-bold text-[#142F36] mt-0.5">
+                      {m.value}
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Sensor Location & Guide */}
+              <div className="space-y-2 text-xs">
+                <div className="p-3 rounded-lg bg-[#DDF5EC]/55 border border-[#0D9488]/20 space-y-1">
+                  <div className="text-[10px] font-mono font-bold text-[#0F766E] uppercase flex items-center gap-1">
+                    <ShieldCheck className="w-3.5 h-3.5" />
+                    <span>Inspection Guidance</span>
+                  </div>
+                  <p className="text-[#142F36] leading-relaxed">{selectedDef.inspectionGuide}</p>
+                </div>
+
+                <div className="p-3 rounded-lg bg-[#F4F7F6] border border-[#DCE5E3] space-y-1">
+                  <div className="text-[10px] font-mono font-bold text-[#536B73] uppercase flex items-center gap-1">
+                    <Info className="w-3.5 h-3.5" />
+                    <span>Sensor Placement & Educational Limitation</span>
+                  </div>
+                  <p className="text-[11px] text-[#536B73]">
+                    <strong className="text-[#142F36]">Sensors:</strong> {selectedDef.sensorLocation}
+                  </p>
+                  <p className="text-[11px] text-[#536B73]">
+                    <strong className="text-[#142F36]">Model Scope:</strong> {selectedDef.educationalNote}
+                  </p>
                 </div>
               </div>
-              <div className="bg-slate-900/80 border border-slate-800 p-3 rounded-lg">
-                <div className="text-[10px] font-mono text-slate-400 uppercase">Flight State</div>
-                <div className="text-sm font-mono font-bold text-white">{telemetry.flight_state}</div>
-              </div>
-              <div className="bg-slate-900/80 border border-slate-800 p-3 rounded-lg">
-                <div className="text-[10px] font-mono text-slate-400 uppercase">Engine RPM</div>
-                <div className="text-xl font-mono font-bold text-white">{telemetry.rpm}</div>
-              </div>
-              <div className="bg-slate-900/80 border border-slate-800 p-3 rounded-lg">
-                <div className="text-[10px] font-mono text-slate-400 uppercase">Load %</div>
-                <div className="text-xl font-mono font-bold text-white">{telemetry.engine_load}%</div>
-              </div>
-            </div>
-
-            {/* Detailed Parameters List */}
-            <div className="bg-slate-950/60 border border-slate-800 rounded-lg p-4 mb-4 space-y-2">
-              <div className="text-xs font-mono font-bold text-slate-300 uppercase">
-                Active Telemetry Cross-Readout
-              </div>
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs font-mono">
-                <div>CHT Avg: <span className="text-cyan-300">{telemetry.cht_avg} °C</span></div>
-                <div>EGT Avg: <span className="text-cyan-300">{telemetry.egt_avg} °C</span></div>
-                <div>Oil Press: <span className="text-cyan-300">{telemetry.oil_pressure} bar</span></div>
-                <div>Oil Temp: <span className="text-cyan-300">{telemetry.oil_temperature} °C</span></div>
-                <div>Fuel Flow: <span className="text-cyan-300">{telemetry.fuel_flow} L/h</span></div>
-                <div>Vibration: <span className="text-cyan-300">{telemetry.vibration_rms} mm/s</span></div>
-              </div>
-            </div>
-
-            {/* Maintenance Guidance */}
-            <div className="bg-cyan-950/20 border border-cyan-500/30 rounded-lg p-3.5 space-y-1">
-              <div className="text-[11px] font-mono font-bold text-cyan-400 uppercase flex items-center gap-1.5">
-                <ShieldCheck className="w-4 h-4" />
-                <span>Recommended Technical Directive:</span>
-              </div>
-              <p className="text-xs text-slate-300">{selectedSubsystem.inspectionGuide}</p>
-            </div>
-
-            {/* Footer Close */}
-            <div className="mt-5 flex justify-end">
-              <button
-                onClick={() => setSelectedSubsystem(null)}
-                className="px-4 py-2 rounded-lg text-xs font-semibold bg-slate-800 text-slate-200 hover:bg-slate-700 transition"
-              >
-                Close Inspector
-              </button>
             </div>
           </div>
+        )}
+      </div>
+
+      {/* Compact Subsystem Selector Strip (when drawer closed) */}
+      {!drawerOpen && !compact && (
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+          {TWIN_PARTS.map((p) => {
+            const sc = (health[p.id] as number) ?? health.overall;
+            return (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => handleSelect(p.id)}
+                className="vitrion-card p-3 text-left hover:border-[#0D9488]/50 transition"
+              >
+                <div className="flex items-center justify-between text-xs font-mono">
+                  <span className="font-bold text-[#142F36]">{p.shortLabel}</span>
+                  <span className="font-bold" style={{ color: getHealthHex(sc) }}>
+                    {sc}%
+                  </span>
+                </div>
+                <div className="text-[10px] text-[#536B73] mt-1 truncate">{p.category}</div>
+              </button>
+            );
+          })}
         </div>
       )}
     </div>
