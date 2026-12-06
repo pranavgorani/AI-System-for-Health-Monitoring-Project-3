@@ -1,17 +1,16 @@
 'use client';
 
 import React from 'react';
-import { LucideIcon, TrendingUp, TrendingDown, Minus } from 'lucide-react';
+import { LucideIcon } from 'lucide-react';
 
 interface MetricCardProps {
   title: string;
   value: string | number;
   unit?: string;
   subtext?: string;
-  icon?: LucideIcon;
+  icon: LucideIcon;
+  status?: 'healthy' | 'warning' | 'critical' | 'neutral' | 'ai';
   trend?: 'up' | 'down' | 'neutral';
-  trendValue?: string;
-  status?: 'healthy' | 'warning' | 'degraded' | 'critical';
   className?: string;
 }
 
@@ -21,58 +20,86 @@ export const MetricCard: React.FC<MetricCardProps> = ({
   unit,
   subtext,
   icon: Icon,
+  status = 'neutral',
   trend,
-  trendValue,
-  status = 'healthy',
   className = '',
 }) => {
-  const statusColors = {
-    healthy: 'text-emerald-400 border-emerald-500/30 bg-emerald-500/10',
-    warning: 'text-amber-400 border-amber-500/30 bg-amber-500/10',
-    degraded: 'text-orange-400 border-orange-500/30 bg-orange-500/10',
-    critical: 'text-rose-400 border-rose-500/30 bg-rose-500/10',
+  const statusStyles = {
+    healthy: {
+      border: 'border-[#DCE5E3] hover:border-[#0D9488]/50',
+      badge: 'bg-[#DDF5EC] text-[#0F766E] border-[#0D9488]/25',
+      valueColor: 'text-[#142F36]',
+      dot: 'bg-[#0D9488]',
+    },
+    warning: {
+      border: 'border-[#E9A23B]/50 hover:border-[#E9A23B]',
+      badge: 'bg-[#FEF3C7] text-[#9A5B0B] border-[#E9A23B]/40',
+      valueColor: 'text-[#9A5B0B]',
+      dot: 'bg-[#E9A23B]',
+    },
+    critical: {
+      border: 'border-[#DC525D]/50 hover:border-[#DC525D]',
+      badge: 'bg-[#FEE2E2] text-[#B4232E] border-[#DC525D]/40',
+      valueColor: 'text-[#B4232E]',
+      dot: 'bg-[#DC525D]',
+    },
+    ai: {
+      border: 'border-[#7865DB]/35 hover:border-[#7865DB]/60',
+      badge: 'bg-[#EDE9FE] text-[#5B46C4] border-[#7865DB]/30',
+      valueColor: 'text-[#5B46C4]',
+      dot: 'bg-[#7865DB]',
+    },
+    neutral: {
+      border: 'border-[#DCE5E3] hover:border-[#0D9488]/40',
+      badge: 'bg-[#F4F7F6] text-[#536B73] border-[#DCE5E3]',
+      valueColor: 'text-[#142F36]',
+      dot: 'bg-[#536B73]',
+    },
   };
 
-  const borderAccent = {
-    healthy: 'hover:border-emerald-500/50',
-    warning: 'hover:border-amber-500/50',
-    degraded: 'hover:border-orange-500/50',
-    critical: 'hover:border-rose-500/50',
-  };
+  const st = statusStyles[status];
 
   return (
     <div
-      className={`aerospace-panel p-4 flex flex-col justify-between transition-all duration-200 ${borderAccent[status]} ${className}`}
+      className={`vitrion-card p-4 border transition-all duration-200 ${st.border} flex flex-col justify-between ${className}`}
     >
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-[11px] font-mono text-slate-400 uppercase tracking-wider font-semibold">
-          {title}
-        </span>
-        {Icon && (
-          <div className={`p-1.5 rounded-md border ${statusColors[status]}`}>
-            <Icon className="w-3.5 h-3.5" />
-          </div>
-        )}
+      <div className="flex items-start justify-between gap-2">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${st.dot}`} />
+          <span className="text-[10px] font-mono font-semibold text-[#536B73] uppercase tracking-wider truncate">
+            {title}
+          </span>
+        </div>
+        <div className={`p-1.5 rounded-lg border shrink-0 ${st.badge}`}>
+          <Icon className="w-3.5 h-3.5" />
+        </div>
       </div>
 
-      <div className="my-2 flex items-baseline gap-1.5">
-        <span className="text-2xl font-mono font-bold text-white tracking-tight">
+      <div className="mt-2.5 flex items-baseline gap-1.5">
+        <span className={`text-2xl font-mono font-bold tracking-tight tabular-nums ${st.valueColor}`}>
           {value}
         </span>
-        {unit && <span className="text-xs font-mono text-slate-400">{unit}</span>}
+        {unit && <span className="text-xs font-mono text-[#536B73]">{unit}</span>}
       </div>
 
-      <div className="flex items-center justify-between text-[11px] text-slate-400">
-        <span>{subtext}</span>
-        {trend && (
-          <div className="flex items-center gap-1 font-mono">
-            {trend === 'up' && <TrendingUp className="w-3 h-3 text-emerald-400" />}
-            {trend === 'down' && <TrendingDown className="w-3 h-3 text-rose-400" />}
-            {trend === 'neutral' && <Minus className="w-3 h-3 text-slate-500" />}
-            {trendValue && <span>{trendValue}</span>}
-          </div>
-        )}
-      </div>
+      {subtext && (
+        <div className="mt-2 pt-2 border-t border-[#DCE5E3]/70 flex items-center justify-between gap-2">
+          <span className="text-[11px] font-mono text-[#536B73] truncate">{subtext}</span>
+          {trend && (
+            <span
+              className={`text-[10px] font-mono font-semibold shrink-0 ${
+                trend === 'up'
+                  ? 'text-[#0F766E]'
+                  : trend === 'down'
+                  ? 'text-[#B4232E]'
+                  : 'text-[#536B73]'
+              }`}
+            >
+              {trend === 'up' ? '▲' : trend === 'down' ? '▼' : '●'}
+            </span>
+          )}
+        </div>
+      )}
     </div>
   );
 };

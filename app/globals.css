@@ -3,74 +3,130 @@
 @tailwind utilities;
 
 :root {
-  --background: #080c14;
-  --foreground: #f1f5f9;
+  --vitrion-bg: #F4F7F6;
+  --vitrion-surface: #FFFFFF;
+  --vitrion-ink: #142F36;
+  --vitrion-secondary: #536B73;
+  --vitrion-teal: #0D9488;
+  --vitrion-teal-dark: #0F766E;
+  --vitrion-ai: #7865DB;
+  --vitrion-ai-dark: #5B46C4;
+  --vitrion-mint: #DDF5EC;
+  --vitrion-warning: #E9A23B;
+  --vitrion-critical: #DC525D;
+  --vitrion-border: #DCE5E3;
+}
+
+html {
+  scroll-behavior: smooth;
 }
 
 body {
-  color: var(--foreground);
-  background: var(--background);
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  color: var(--vitrion-ink);
+  background-color: var(--vitrion-bg);
+  font-family: var(--font-sans), system-ui, -apple-system, sans-serif;
   overflow-x: hidden;
+  -webkit-font-smoothing: antialiased;
 }
 
-/* Aerospace Technical Grid Backdrop */
-.aerospace-grid {
-  background-image: 
-    linear-gradient(to right, rgba(30, 41, 59, 0.25) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(30, 41, 59, 0.25) 1px, transparent 1px);
+/* Fine Titanium & Ceramic Engineering Grid */
+.vitrion-grid {
+  background-color: #F4F7F6;
+  background-image:
+    linear-gradient(to right, rgba(20, 47, 54, 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(20, 47, 54, 0.045) 1px, transparent 1px);
   background-size: 32px 32px;
 }
 
-.aerospace-panel {
-  background: rgba(13, 19, 33, 0.75);
+/* Ceramic Frosted Surface Cards */
+.vitrion-panel {
+  background: rgba(255, 255, 255, 0.92);
   backdrop-filter: blur(12px);
-  border: 1px solid rgba(51, 65, 85, 0.6);
-  border-radius: 0.5rem;
+  border: 1px solid #DCE5E3;
+  border-radius: 0.75rem;
+  box-shadow: 0 1px 2px rgba(20, 47, 54, 0.04), 0 8px 24px -10px rgba(20, 47, 54, 0.06);
 }
 
-.aerospace-panel-glow {
-  box-shadow: 0 0 20px -5px rgba(0, 240, 255, 0.1);
+.vitrion-card {
+  background: #FFFFFF;
+  border: 1px solid #DCE5E3;
+  border-radius: 0.75rem;
+  box-shadow: 0 1px 3px rgba(20, 47, 54, 0.04), 0 10px 26px -14px rgba(20, 47, 54, 0.08);
 }
 
-.aerospace-glow-cyan {
-  box-shadow: 0 0 15px rgba(0, 240, 255, 0.35);
+.vitrion-glass {
+  background: rgba(255, 255, 255, 0.78);
+  backdrop-filter: blur(16px);
+  border: 1px solid rgba(220, 229, 227, 0.9);
 }
 
-.aerospace-glow-emerald {
-  box-shadow: 0 0 15px rgba(16, 185, 129, 0.35);
+.font-display {
+  font-family: var(--font-display), system-ui, sans-serif;
 }
 
-.aerospace-glow-amber {
-  box-shadow: 0 0 15px rgba(245, 158, 11, 0.35);
-}
-
-.aerospace-glow-rose {
-  box-shadow: 0 0 15px rgba(239, 68, 68, 0.35);
-}
-
-/* Subtle pulse animation for telemetry heartbeats */
-@keyframes telemetry-pulse {
+/* Subtle telemetry heartbeat */
+@keyframes vitrion-pulse {
   0%, 100% { opacity: 1; transform: scale(1); }
-  50% { opacity: 0.6; transform: scale(0.96); }
+  50% { opacity: 0.65; transform: scale(0.95); }
 }
 
-.animate-telemetry-pulse {
-  animation: telemetry-pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+.animate-vitrion-pulse {
+  animation: vitrion-pulse 2.4s cubic-bezier(0.4, 0, 0.6, 1) infinite;
 }
 
-/* Custom Tactical Scrollbars */
+/* Reduced-Motion Accessibility */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+html.reduce-motion *,
+html.reduce-motion *::before,
+html.reduce-motion *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+}
+
+/* Clean Scrollbars */
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 7px;
+  height: 7px;
 }
 ::-webkit-scrollbar-track {
-  background: #090e17;
+  background: #EDF2F0;
 }
 ::-webkit-scrollbar-thumb {
-  background: #24314c;
-  border-radius: 3px;
+  background: #C2D1CE;
+  border-radius: 4px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #334155;
+  background: #9BB0AC;
+}
+
+/* Print optimization for research reports */
+@media print {
+  body {
+    background: #FFFFFF !important;
+    color: #142F36 !important;
+  }
+  header, aside, nav, .no-print {
+    display: none !important;
+  }
+  main {
+    padding: 0 !important;
+    overflow: visible !important;
+    background: #FFFFFF !important;
+  }
+  .vitrion-panel, .vitrion-card {
+    box-shadow: none !important;
+    border-color: #DCE5E3 !important;
+    break-inside: avoid;
+  }
 }

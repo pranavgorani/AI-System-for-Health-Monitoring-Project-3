@@ -3,7 +3,7 @@
 import React from 'react';
 
 interface HealthRingProps {
-  score: number; // 0 to 100
+  score: number;
   size?: number;
   strokeWidth?: number;
   label?: string;
@@ -12,48 +12,51 @@ interface HealthRingProps {
 
 export const HealthRing: React.FC<HealthRingProps> = ({
   score,
-  size = 140,
-  strokeWidth = 10,
-  label = 'ENGINE HEALTH',
-  sublabel = 'Overall Index',
+  size = 152,
+  strokeWidth = 11,
+  label = 'HEALTH INDEX',
+  sublabel,
 }) => {
   const radius = (size - strokeWidth) / 2;
   const circumference = 2 * Math.PI * radius;
-  const clampedScore = Math.max(0, Math.min(100, score));
-  const offset = circumference - (clampedScore / 100) * circumference;
+  const clamped = Math.max(0, Math.min(100, score));
+  const offset = circumference - (clamped / 100) * circumference;
 
-  let color = '#10b981'; // emerald
+  let strokeColor = '#0D9488';
   let statusText = 'NORMAL';
-  if (clampedScore < 50) {
-    color = '#ef4444'; // rose
+  let statusBadge = 'bg-[#DDF5EC] text-[#0F766E] border-[#0D9488]/25';
+
+  if (clamped < 50) {
+    strokeColor = '#DC525D';
     statusText = 'CRITICAL';
-  } else if (clampedScore < 75) {
-    color = '#f97316'; // orange
+    statusBadge = 'bg-[#FEE2E2] text-[#B4232E] border-[#DC525D]/35';
+  } else if (clamped < 75) {
+    strokeColor = '#E9A23B';
     statusText = 'DEGRADED';
-  } else if (clampedScore < 90) {
-    color = '#f59e0b'; // amber
-    statusText = 'MONITOR';
+    statusBadge = 'bg-[#FEF3C7] text-[#9A5B0B] border-[#E9A23B]/40';
+  } else if (clamped < 90) {
+    strokeColor = '#0D9488';
+    statusText = 'GOOD';
+    statusBadge = 'bg-[#DDF5EC] text-[#0F766E] border-[#0D9488]/25';
   }
 
   return (
-    <div className="flex flex-col items-center justify-center p-2">
+    <div className="flex flex-col items-center justify-center">
       <div className="relative flex items-center justify-center" style={{ width: size, height: size }}>
-        <svg width={size} height={size} className="transform -rotate-90">
-          {/* Background Track */}
+        <svg className="transform -rotate-90 w-full h-full" viewBox={`0 0 ${size} ${size}`}>
           <circle
             cx={size / 2}
             cy={size / 2}
             r={radius}
-            stroke="#1e293b"
+            stroke="#E8EFED"
             strokeWidth={strokeWidth}
             fill="transparent"
           />
-          {/* Progress Ring */}
           <circle
             cx={size / 2}
             cy={size / 2}
             r={radius}
-            stroke={color}
+            stroke={strokeColor}
             strokeWidth={strokeWidth}
             strokeDasharray={circumference}
             strokeDashoffset={offset}
@@ -63,26 +66,24 @@ export const HealthRing: React.FC<HealthRingProps> = ({
           />
         </svg>
 
-        {/* Center Readout */}
         <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
-          <span className="text-3xl font-mono font-black text-white tracking-tight">
-            {clampedScore}%
+          <span className="text-3xl font-mono font-bold text-[#142F36] tracking-tight tabular-nums">
+            {clamped}%
           </span>
-          <span
-            className="text-[10px] font-mono font-bold uppercase tracking-wider px-2 py-0.5 rounded mt-0.5"
-            style={{ color, backgroundColor: `${color}15`, border: `1px solid ${color}30` }}
-          >
+          <span className={`mt-1 px-2 py-0.5 rounded-full text-[10px] font-mono font-bold border ${statusBadge}`}>
             {statusText}
           </span>
         </div>
       </div>
 
-      <div className="mt-2 text-center">
-        <div className="text-xs font-mono font-bold text-slate-300 uppercase tracking-wide">
-          {label}
+      {label && (
+        <div className="mt-3 text-center">
+          <p className="text-[11px] font-mono font-bold text-[#142F36] tracking-wider uppercase">
+            {label}
+          </p>
+          {sublabel && <p className="text-[11px] text-[#536B73] mt-0.5">{sublabel}</p>}
         </div>
-        <div className="text-[10px] text-slate-500 font-mono">{sublabel}</div>
-      </div>
+      )}
     </div>
   );
 };
