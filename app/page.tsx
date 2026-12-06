@@ -1,183 +1,655 @@
 'use client';
 
-import React from 'react';
+import React, { useState, useEffect, useSyncExternalStore } from 'react';
 import Link from 'next/link';
+import dynamic from 'next/dynamic';
+import { motion } from 'motion/react';
+import { useAppState } from '@/lib/useAppState';
+import { VitrionLogo } from '@/components/ui/VitrionLogo';
+import { TWIN_PARTS, TwinPartId, getHealthHex, getPartLiveSummary } from '@/components/digital-twin/engineParts';
+import { EngineSvgFallback } from '@/components/digital-twin/EngineSvgFallback';
 import {
-  Cpu,
-  Activity,
-  Brain,
-  Hourglass,
-  PlaneTakeoff,
-  History,
-  Wrench,
-  Shield,
   ArrowRight,
-  Radio,
+  Cpu,
+  Brain,
+  Activity,
+  Hourglass,
+  Wrench,
+  Layers,
+  ShieldAlert,
   Sparkles,
+  RotateCw,
+  Thermometer,
+  Maximize2,
+  FileText,
+  FlaskConical,
+  CheckCircle2,
 } from 'lucide-react';
 
+const Engine3DCanvas = dynamic(
+  () => import('@/components/digital-twin/Engine3DCanvas').then((m) => m.Engine3DCanvas),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="w-full h-full flex items-center justify-center text-xs font-mono text-[#536B73]">
+        Loading 3D Engine Model...
+      </div>
+    ),
+  }
+);
+
+const subscribeEmpty = () => () => {};
+const getWebGLCapability = (): boolean => {
+  if (typeof window === 'undefined') return true;
+  try {
+    const c = document.createElement('canvas');
+    return Boolean(window.WebGLRenderingContext && (c.getContext('webgl2') || c.getContext('webgl')));
+  } catch {
+    return false;
+  }
+};
+const getServerWebGL = () => true;
+
 export default function LandingPage() {
-  const capabilities = [
-    {
-      title: '26-Parameter Telemetry & Sensor Validation',
-      desc: 'Simulated aero-piston telemetry over virtual CAN 2.0B with real-time transducer health checks: stuck sensor detection, range bounds, and EGT vs CHT thermal consistency.',
-      icon: Activity,
-    },
-    {
-      title: 'First-Principles Physics Grey-Box & Residuals',
-      desc: 'Thermodynamic and hydrodynamic virtual engine baseline tracking dynamic expected values and computing normalized residuals (z-scores) within valid operating envelopes.',
-      icon: Cpu,
-    },
-    {
-      title: 'Hybrid AI Anomaly Detection & Persistence',
-      desc: 'Residual-driven anomaly scoring paired with an N=3 frame temporal persistence filter, slashing false alarms from 4.8% to 0.4% while preserving early sensitivity.',
-      icon: Brain,
-    },
-    {
-      title: '12-Class Fault Diagnostics & Evidence Trails',
-      desc: 'Multi-class root-cause classification featuring the primary Cylinder 3 Injector Degradation scenario, counter-evidence reasoning, and alternative hypotheses (e.g. sensor drift).',
-      icon: Shield,
-    },
-    {
-      title: 'Uncertainty-Aware RUL Forecasting (80% CI)',
-      desc: 'Component-specific degradation modeling reporting median failure hours bounded by transparent 80% confidence prediction intervals based on engineering failure thresholds.',
-      icon: Hourglass,
-    },
-    {
-      title: 'Operational Margins & Mission Suitability',
-      desc: 'Dynamic flight decision support tracking 5 safety margins (fuel, CHT, EGT, oil, vibration) and computing mission clearance: GO, CONDITIONAL GO, or MAINTENANCE REQUIRED.',
-      icon: PlaneTakeoff,
-    },
-  ];
+  const state = useAppState();
+  const t = state.currentTelemetry;
+  const h = state.health;
+
+  const [heroRotate, setHeroRotate] = useState(true);
+  const [heroExplode, setHeroExplode] = useState(0);
+  const [heroOverlay, setHeroOverlay] = useState<'health' | 'thermal'>('health');
+  const [selectedPart, setSelectedPart] = useState<TwinPartId>('combustion');
+  const [scrollProgress, setScrollProgress] = useState(0);
+  const webglReady = useSyncExternalStore(subscribeEmpty, getWebGLCapability, getServerWebGL);
+
+  useEffect(() => {
+    const onScroll = () => {
+      const ratio = Math.min(1, window.scrollY / 650);
+      setScrollProgress(ratio);
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+
+  const activePartDef = TWIN_PARTS.find((p) => p.id === selectedPart) ?? TWIN_PARTS[0];
+  const activePartMetrics = getPartLiveSummary(activePartDef.id, t, h);
 
   return (
-    <div className="min-h-screen bg-[#070b14] text-slate-100 aerospace-grid flex flex-col justify-between">
-      {/* Navbar */}
-      <header className="w-full border-b border-slate-800/80 bg-[#0a0f1d]/90 backdrop-blur px-6 py-4 flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <div className="w-8 h-8 rounded-lg bg-cyan-500/20 border border-cyan-400 flex items-center justify-center text-cyan-300 font-black text-base">
-            A
-          </div>
-          <div>
-            <span className="font-mono font-black text-lg text-white tracking-wider">AEGIS-TWIN</span>
-            <span className="ml-2 text-[10px] font-mono text-cyan-400 border border-cyan-500/30 px-1.5 py-0.5 rounded uppercase">
-              PHM Research Demonstrator
-            </span>
-          </div>
-        </div>
+    <div className="min-h-screen bg-[#F4F7F6] text-[#142F36] vitrion-grid flex flex-col">
+      {/* Top Bar */}
+      <header className="sticky top-0 z-40 w-full bg-white/85 backdrop-blur-md border-b border-[#DCE5E3]">
+        <div className="max-w-7xl mx-auto px-6 py-3.5 flex items-center justify-between gap-4">
+          <Link href="/" className="flex items-center gap-3">
+            <VitrionLogo size={34} spin={!state.reducedMotion} />
+            <div>
+              <div className="font-display font-bold text-base tracking-tight text-[#142F36]">
+                VITRION <span className="text-[#0D9488]">AI</span>
+              </div>
+              <div className="text-[10px] font-mono text-[#536B73]">
+                VITRION 3.0 · Beyond Monitoring. Into Intelligence.
+              </div>
+            </div>
+          </Link>
 
-        <div className="flex items-center gap-3">
-          <Link
-            href="/validation"
-            className="px-3.5 py-2 rounded-lg text-xs font-mono font-bold bg-slate-800 text-cyan-300 hover:bg-slate-700 border border-cyan-800/50 transition"
-          >
-            Research Benchmark
-          </Link>
-          <Link
-            href="/login"
-            className="px-3.5 py-2 rounded-lg text-xs font-mono font-bold bg-slate-800 text-slate-200 hover:bg-slate-700 border border-slate-700 transition"
-          >
-            Authenticate / Roles
-          </Link>
-          <Link
-            href="/dashboard"
-            className="px-4 py-2 rounded-lg text-xs font-mono font-bold bg-gradient-to-r from-cyan-600 to-blue-600 text-white hover:from-cyan-500 hover:to-blue-500 shadow-lg border border-cyan-400/40 transition flex items-center gap-1.5"
-          >
-            <span>Launch Dashboard</span>
-            <ArrowRight className="w-3.5 h-3.5" />
-          </Link>
+          <nav className="hidden md:flex items-center gap-6 text-xs font-medium text-[#536B73]">
+            <a href="#anatomy" className="hover:text-[#142F36] transition">Anatomy</a>
+            <a href="#capabilities" className="hover:text-[#142F36] transition">Intelligence</a>
+            <a href="#telemetry-preview" className="hover:text-[#142F36] transition">Telemetry</a>
+            <a href="#architecture" className="hover:text-[#142F36] transition">Architecture</a>
+            <a href="#validation" className="hover:text-[#142F36] transition">Validation</a>
+          </nav>
+
+          <div className="flex items-center gap-2.5">
+            <Link
+              href="/login"
+              className="hidden sm:inline-flex px-3.5 py-2 rounded-lg text-xs font-mono font-semibold bg-[#F4F7F6] text-[#142F36] border border-[#DCE5E3] hover:border-[#0D9488] transition"
+            >
+              Demo Roles
+            </Link>
+            <Link
+              href="/dashboard"
+              className="px-4 py-2 rounded-lg text-xs font-semibold bg-[#0D9488] hover:bg-[#0F766E] text-white shadow-sm transition inline-flex items-center gap-1.5"
+            >
+              <span>Launch Console</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </Link>
+          </div>
         </div>
       </header>
 
-      {/* Hero Section */}
-      <section className="max-w-6xl mx-auto px-6 py-16 text-center space-y-6">
-        <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-cyan-500/10 border border-cyan-500/30 text-cyan-400 text-xs font-mono">
-          <Sparkles className="w-3.5 h-3.5" />
-          <span>DRDO / iDEX-Style Technical Demonstrator · MALE UAV Propulsion Health</span>
-        </div>
-
-        <h1 className="text-4xl sm:text-6xl font-black text-white tracking-tight leading-tight max-w-4xl mx-auto font-sans">
-          AI-Enabled Digital Twin for{' '}
-          <span className="text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 via-teal-300 to-blue-500">
-            Aero-Piston Engine Health &amp; Prognostics
-          </span>
-        </h1>
-
-        <p className="text-slate-300 text-sm sm:text-base max-w-3xl mx-auto leading-relaxed font-mono">
-          AEGIS-TWIN is an AI-enabled software demonstrator for aero-piston engine health monitoring, fault diagnosis, remaining useful life estimation, and mission reliability enhancement. Designed for research, prototyping, and technical demonstration in support of MALE UAV propulsion monitoring initiatives (DRDO/iDEX-style evaluation).
-        </p>
-
-        {/* CTA Buttons */}
-        <div className="flex flex-wrap items-center justify-center gap-4 pt-4">
-          <Link
-            href="/dashboard"
-            className="px-6 py-3 rounded-xl text-sm font-bold bg-gradient-to-r from-cyan-500 to-blue-600 text-white hover:from-cyan-400 hover:to-blue-500 shadow-xl border border-cyan-300/40 transition flex items-center gap-2"
+      {/* HERO SECTION */}
+      <section className="relative overflow-hidden border-b border-[#DCE5E3] bg-gradient-to-b from-[#FFFFFF] via-[#F4F7F6] to-[#EAF3F0]">
+        <div className="max-w-7xl mx-auto px-6 py-12 lg:py-20 grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
+          {/* Left Hero Copy */}
+          <motion.div
+            initial={{ opacity: 0, y: 18 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.55 }}
+            className="lg:col-span-6 space-y-6"
           >
-            <span>Launch GCS Dashboard</span>
-            <ArrowRight className="w-4 h-4" />
-          </Link>
-          <Link
-            href="/fault-lab"
-            className="px-6 py-3 rounded-xl text-sm font-bold bg-slate-900/90 text-cyan-300 hover:bg-slate-800 border border-cyan-500/40 transition flex items-center gap-2"
-          >
-            <Cpu className="w-4 h-4 text-cyan-400" />
-            <span>Test Primary Injector Scenario</span>
-          </Link>
-          <Link
-            href="/validation"
-            className="px-6 py-3 rounded-xl text-sm font-bold bg-slate-900/90 text-slate-200 hover:bg-slate-800 border border-slate-700 transition flex items-center gap-2"
-          >
-            <Shield className="w-4 h-4 text-amber-400" />
-            <span>View Validation Metrics</span>
-          </Link>
-        </div>
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#DDF5EC] border border-[#0D9488]/25 text-[#0F766E] text-[11px] font-mono font-bold tracking-wider uppercase">
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>THE NEXT GENERATION OF HEALTH INTELLIGENCE</span>
+            </div>
 
-        {/* Live Status Chip */}
-        <div className="pt-6 flex flex-wrap items-center justify-center gap-6 text-xs font-mono text-slate-400">
-          <div className="flex items-center gap-2">
-            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
-            <span>SIMULATION MODE: ACTIVE (10 Hz)</span>
-          </div>
-          <div>TARGET: 4-STROKE TURBO AERO-PISTON (ROTAX 914/916 iS CLASS)</div>
-          <div>AIRFRAME: MALE UAV (TAPAS / HERON EQUIVALENT)</div>
-        </div>
-      </section>
+            <h1 className="font-display text-4xl sm:text-5xl lg:text-6xl font-bold text-[#142F36] tracking-tight leading-[1.06]">
+              Intelligence Beneath the Surface.
+            </h1>
 
-      {/* Capabilities Grid */}
-      <section className="max-w-6xl mx-auto px-6 py-12">
-        <div className="text-center mb-10">
-          <h2 className="text-xs font-mono font-bold text-cyan-400 uppercase tracking-widest">
-            CORE PLATFORM CAPABILITIES
-          </h2>
-          <p className="text-2xl font-bold text-white mt-1">
-            Aerospace PHM &amp; Ground Control Station Architecture
-          </p>
-        </div>
+            <p className="text-base sm:text-lg text-[#536B73] max-w-xl leading-relaxed">
+              Explore a new dimension of engine health monitoring through intelligent data analysis,
+              interactive digital twins and transparent predictive insights.
+            </p>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {capabilities.map((c) => {
-            const Icon = c.icon;
-            return (
-              <div key={c.title} className="aerospace-panel p-6 space-y-3 hover:border-cyan-500/50 transition">
-                <div className="w-10 h-10 rounded-lg bg-cyan-500/10 border border-cyan-500/30 text-cyan-400 flex items-center justify-center">
-                  <Icon className="w-5 h-5" />
-                </div>
-                <h3 className="text-base font-bold text-white">{c.title}</h3>
-                <p className="text-xs text-slate-400 leading-relaxed">{c.desc}</p>
+            <div className="flex flex-wrap items-center gap-3.5 pt-2">
+              <Link
+                href="/dashboard"
+                className="px-6 py-3 rounded-xl text-sm font-semibold bg-[#0D9488] hover:bg-[#0F766E] text-white shadow-ceramic transition inline-flex items-center gap-2"
+              >
+                <span>Launch Intelligence Console</span>
+                <ArrowRight className="w-4 h-4" />
+              </Link>
+              <Link
+                href="/digital-twin"
+                className="px-6 py-3 rounded-xl text-sm font-semibold bg-white hover:bg-[#F4F7F6] text-[#142F36] border border-[#DCE5E3] hover:border-[#0D9488]/50 shadow-sm transition inline-flex items-center gap-2"
+              >
+                <Cpu className="w-4 h-4 text-[#0D9488]" />
+                <span>Explore Digital Twin</span>
+              </Link>
+            </div>
+
+            <div className="pt-4 grid grid-cols-3 gap-4 border-t border-[#DCE5E3] max-w-lg text-xs font-mono">
+              <div>
+                <div className="text-[#536B73] text-[10px] uppercase">Telemetry Schema</div>
+                <div className="font-bold text-[#142F36] mt-0.5">26 Synthetic Channels</div>
               </div>
-            );
-          })}
+              <div>
+                <div className="text-[#536B73] text-[10px] uppercase">Physics Model</div>
+                <div className="font-bold text-[#0F766E] mt-0.5">Grey-Box Residuals</div>
+              </div>
+              <div>
+                <div className="text-[#536B73] text-[10px] uppercase">Classification</div>
+                <div className="font-bold text-[#5B46C4] mt-0.5">Research Bench Only</div>
+              </div>
+            </div>
+          </motion.div>
+
+          {/* Right Interactive 3D Hero Viewport */}
+          <motion.div
+            initial={{ opacity: 0, scale: 0.97 }}
+            animate={{ opacity: 1, scale: 1 }}
+            transition={{ duration: 0.65, delay: 0.1 }}
+            className="lg:col-span-6"
+          >
+            <div className="vitrion-card relative h-[430px] sm:h-[480px] overflow-hidden bg-gradient-to-br from-[#FFFFFF] via-[#F4F7F6] to-[#DDF5EC]/55">
+              {/* Top status strip */}
+              <div className="absolute top-3.5 left-3.5 right-3.5 z-10 flex items-center justify-between gap-2 pointer-events-none">
+                <div className="px-2.5 py-1 rounded-full bg-white/90 backdrop-blur border border-[#DCE5E3] text-[10px] font-mono text-[#142F36] flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-[#0D9488] animate-vitrion-pulse" />
+                  <span>LIVE SYNTHETIC TWIN · {t.rpm} RPM</span>
+                </div>
+                <div className="px-2.5 py-1 rounded-full bg-[#EDE9FE]/90 border border-[#7865DB]/30 text-[10px] font-mono font-semibold text-[#5B46C4]">
+                  Generic 4-Cyl Model
+                </div>
+              </div>
+
+              {webglReady ? (
+                <Engine3DCanvas
+                  telemetry={t}
+                  health={h}
+                  selectedPart={selectedPart}
+                  onSelectPart={(p) => setSelectedPart(p)}
+                  explodeFactor={Math.min(1, heroExplode + scrollProgress * 0.45)}
+                  overlayMode={heroOverlay}
+                  heroMode
+                  scrollProgress={scrollProgress}
+                  autoRotate={heroRotate}
+                  reducedMotion={state.reducedMotion}
+                />
+              ) : (
+                <EngineSvgFallback
+                  telemetry={t}
+                  health={h}
+                  selectedPart={selectedPart}
+                  onSelectPart={(p) => setSelectedPart(p)}
+                  exploded={heroExplode > 0.25}
+                  thermalMode={heroOverlay === 'thermal'}
+                />
+              )}
+
+              {/* Interactive Model Controls */}
+              <div className="absolute bottom-3.5 left-3.5 right-3.5 z-10 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setHeroRotate(!heroRotate)}
+                    className={`px-2.5 py-1.5 rounded-lg text-[10px] font-mono font-semibold border transition flex items-center gap-1 ${
+                      heroRotate
+                        ? 'bg-[#142F36] text-white border-[#142F36]'
+                        : 'bg-white/90 text-[#142F36] border-[#DCE5E3]'
+                    }`}
+                  >
+                    <RotateCw className="w-3 h-3" />
+                    <span>{heroRotate ? 'Auto-Rotate' : 'Paused'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setHeroExplode(heroExplode > 0 ? 0 : 0.7)}
+                    className={`px-2.5 py-1.5 rounded-lg text-[10px] font-mono font-semibold border transition ${
+                      heroExplode > 0
+                        ? 'bg-[#DDF5EC] text-[#0F766E] border-[#0D9488]/30'
+                        : 'bg-white/90 text-[#142F36] border-[#DCE5E3]'
+                    }`}
+                  >
+                    {heroExplode > 0 ? 'Collapse' : 'Explode'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setHeroOverlay(heroOverlay === 'health' ? 'thermal' : 'health')}
+                    className="px-2.5 py-1.5 rounded-lg text-[10px] font-mono font-semibold bg-white/90 text-[#5B46C4] border border-[#DCE5E3] flex items-center gap-1"
+                  >
+                    <Thermometer className="w-3 h-3" />
+                    <span>{heroOverlay === 'thermal' ? 'Thermal' : 'Health'}</span>
+                  </button>
+                </div>
+
+                <Link
+                  href="/digital-twin"
+                  className="px-2.5 py-1.5 rounded-lg text-[10px] font-mono font-semibold bg-white/95 text-[#0F766E] border border-[#0D9488]/30 hover:bg-[#DDF5EC] transition inline-flex items-center gap-1"
+                >
+                  <Maximize2 className="w-3 h-3" />
+                  <span>Full 3D Studio</span>
+                </Link>
+              </div>
+            </div>
+          </motion.div>
         </div>
       </section>
 
-      {/* Footer / Required Research Disclaimer */}
-      <footer className="border-t border-slate-800 bg-[#050811] py-8 px-6 text-center text-xs font-mono text-slate-500 space-y-2">
-        <div>
-          <strong className="text-slate-400">AEGIS-TWIN PROPULSION MONITORING DEMONSTRATOR</strong> | Research Software Prototype
+      {/* SECTION 1: Interactive Engine Anatomy */}
+      <section id="anatomy" className="max-w-7xl mx-auto px-6 py-16 w-full space-y-8">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <div className="text-[11px] font-mono font-bold text-[#0F766E] uppercase tracking-widest">
+              01 · INTERACTIVE ENGINE ANATOMY
+            </div>
+            <h2 className="font-display text-3xl font-bold text-[#142F36] mt-1">
+              Click any subsystem to inspect synchronized synthetic telemetry
+            </h2>
+          </div>
+          <Link href="/health" className="text-xs font-mono font-semibold text-[#0F766E] hover:underline">
+            Open Component Health Explorer →
+          </Link>
         </div>
-        <p className="max-w-4xl mx-auto text-[11px] text-slate-600">
-          MANDATORY RESEARCH DISCLAIMER: AEGIS-TWIN is an AI-enabled software demonstrator using simulated and synthetic aero-piston telemetry. It is intended strictly for research, development, benchmarking, and demonstration purposes. It is not a certified flight-control or safety-critical system and does not claim operational military deployment.
-        </p>
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-3 gap-3">
+            {TWIN_PARTS.map((part) => {
+              const score = (h[part.id] as number) ?? h.overall;
+              const isSelected = selectedPart === part.id;
+              return (
+                <button
+                  key={part.id}
+                  type="button"
+                  onClick={() => setSelectedPart(part.id)}
+                  className={`vitrion-card p-4 text-left transition ${
+                    isSelected
+                      ? 'border-[#0D9488] ring-2 ring-[#0D9488]/15 bg-[#FFFFFF]'
+                      : 'hover:border-[#0D9488]/40'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-display font-bold text-[#142F36]">
+                      {part.shortLabel}
+                    </span>
+                    <span
+                      className="text-xs font-mono font-bold"
+                      style={{ color: getHealthHex(score) }}
+                    >
+                      {score}%
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-[#536B73] mt-1 line-clamp-2">{part.category}</div>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="lg:col-span-5 vitrion-card p-6 flex flex-col justify-between space-y-4">
+            <div>
+              <div className="text-[10px] font-mono font-bold text-[#5B46C4] uppercase tracking-wider">
+                Selected Component Focus
+              </div>
+              <h3 className="font-display text-xl font-bold text-[#142F36] mt-1">
+                {activePartDef.name}
+              </h3>
+              <p className="text-xs text-[#536B73] mt-2 leading-relaxed">
+                {activePartDef.inspectionGuide}
+              </p>
+
+              <div className="grid grid-cols-2 gap-2.5 mt-4">
+                {activePartMetrics.map((m) => (
+                  <div key={m.label} className="p-3 rounded-lg bg-[#F4F7F6] border border-[#DCE5E3]">
+                    <div className="text-[10px] font-mono text-[#536B73] uppercase">{m.label}</div>
+                    <div className="text-sm font-mono font-bold text-[#142F36] mt-0.5">{m.value}</div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="pt-3 border-t border-[#DCE5E3] text-[11px] text-[#536B73] flex items-center justify-between gap-2">
+              <span>{activePartDef.educationalNote}</span>
+              <Link
+                href="/digital-twin"
+                className="shrink-0 font-mono font-semibold text-[#0F766E] hover:underline"
+              >
+                Inspect in 3D →
+              </Link>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* SECTION 2: AI Intelligence Capabilities */}
+      <section id="capabilities" className="bg-white border-y border-[#DCE5E3] py-16 px-6">
+        <div className="max-w-7xl mx-auto space-y-10">
+          <div className="max-w-2xl">
+            <div className="text-[11px] font-mono font-bold text-[#5B46C4] uppercase tracking-widest">
+              02 · AI INTELLIGENCE CAPABILITIES
+            </div>
+            <h2 className="font-display text-3xl font-bold text-[#142F36] mt-1">
+              Transparent, physics-guided intelligence — zero black-box hype
+            </h2>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+            {[
+              {
+                title: 'VITRION Neural Assistant',
+                desc: 'Explains live telemetry, residual departures, and model limitations in English or Hindi, strictly separating recorded metrics from generated text.',
+                icon: Sparkles,
+                href: '/neural',
+                accent: 'bg-[#EDE9FE] text-[#5B46C4]',
+              },
+              {
+                title: 'Explainable Grey-Box Residuals',
+                desc: 'Compares observed synthetic telemetry against thermodynamic expectations, computing normalized sigma departures and alternative hypotheses.',
+                icon: Brain,
+                href: '/diagnostics',
+                accent: 'bg-[#DDF5EC] text-[#0F766E]',
+              },
+              {
+                title: 'Uncertainty-Aware Prognostics',
+                desc: 'Estimates benchmark RUL trajectories with 80% prediction intervals that widen when sensor confidence drops or inputs leave calibrated envelopes.',
+                icon: Hourglass,
+                href: '/rul',
+                accent: 'bg-[#FEF3C7] text-[#9A5B0B]',
+              },
+            ].map((item) => {
+              const Icon = item.icon;
+              return (
+                <Link
+                  key={item.title}
+                  href={item.href}
+                  className="vitrion-card p-6 hover:border-[#0D9488]/60 transition group flex flex-col justify-between space-y-4"
+                >
+                  <div className="space-y-3">
+                    <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${item.accent}`}>
+                      <Icon className="w-5 h-5" />
+                    </div>
+                    <h3 className="font-display text-lg font-bold text-[#142F36] group-hover:text-[#0F766E] transition">
+                      {item.title}
+                    </h3>
+                    <p className="text-xs text-[#536B73] leading-relaxed">{item.desc}</p>
+                  </div>
+                  <div className="text-xs font-mono font-semibold text-[#0F766E] flex items-center gap-1">
+                    <span>Open Module</span>
+                    <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition" />
+                  </div>
+                </Link>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+
+      {/* SECTION 3 & 4: Live Synthetic Telemetry Preview + Digital Twin Demo */}
+      <section id="telemetry-preview" className="max-w-7xl mx-auto px-6 py-16 w-full grid grid-cols-1 lg:grid-cols-2 gap-8">
+        <div className="vitrion-card p-6 space-y-5">
+          <div className="flex items-center justify-between">
+            <div>
+              <div className="text-[11px] font-mono font-bold text-[#0F766E] uppercase tracking-widest">
+                03 · LIVE SYNTHETIC TELEMETRY
+              </div>
+              <h3 className="font-display text-2xl font-bold text-[#142F36] mt-1">
+                Synchronized 26-Channel Stream
+              </h3>
+            </div>
+            <span className="px-2.5 py-1 rounded-full text-[10px] font-mono font-bold bg-[#DDF5EC] text-[#0F766E]">
+              {state.isSimulating ? 'ACTIVE' : 'PAUSED'}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 font-mono">
+            {[
+              { label: 'Crank Speed', val: `${t.rpm} RPM` },
+              { label: 'EGT Avg', val: `${t.egt_avg} °C` },
+              { label: 'Cyl 3 EGT', val: `${t.egt_3} °C` },
+              { label: 'CHT Avg', val: `${t.cht_avg} °C` },
+              { label: 'Oil Pressure', val: `${t.oil_pressure} bar` },
+              { label: 'Vib RMS', val: `${t.vibration_rms} mm/s` },
+            ].map((m) => (
+              <div key={m.label} className="p-3 rounded-lg bg-[#F4F7F6] border border-[#DCE5E3]">
+                <div className="text-[10px] text-[#536B73] uppercase">{m.label}</div>
+                <div className="text-sm font-bold text-[#142F36] mt-0.5">{m.val}</div>
+              </div>
+            ))}
+          </div>
+
+          <div className="flex items-center justify-between pt-2">
+            <span className="text-[11px] font-mono text-[#536B73]">
+              Sensor Confidence: <strong className="text-[#0F766E]">{state.sensorReport.overallSensorConfidence}%</strong>
+            </span>
+            <Link
+              href="/telemetry"
+              className="inline-flex items-center gap-1.5 text-xs font-mono font-semibold text-[#0F766E] hover:underline"
+            >
+              <Activity className="w-3.5 h-3.5" />
+              <span>Launch Pulse Intelligence →</span>
+            </Link>
+          </div>
+        </div>
+
+        {/* SECTION 4: Digital Twin Demonstration */}
+        <div className="vitrion-card p-6 space-y-5 flex flex-col justify-between">
+          <div>
+            <div className="text-[11px] font-mono font-bold text-[#5B46C4] uppercase tracking-widest">
+              04 · DIGITAL TWIN & VIRTUAL LAB
+            </div>
+            <h3 className="font-display text-2xl font-bold text-[#142F36] mt-1">
+              Seeded Fault Experiments & Time Machine Replay
+            </h3>
+            <p className="text-xs text-[#536B73] mt-2 leading-relaxed">
+              Test repeatable synthetic scenarios such as gradual Cylinder 3 injector restriction,
+              inspect exploded 3D thermal layers, and replay recorded runs frame-by-frame without
+              altering active simulation state.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <Link
+              href="/fault-lab"
+              className="p-4 rounded-xl bg-[#F4F7F6] border border-[#DCE5E3] hover:border-[#0D9488] transition space-y-1"
+            >
+              <div className="flex items-center gap-2 text-xs font-display font-bold text-[#142F36]">
+                <FlaskConical className="w-4 h-4 text-[#0D9488]" />
+                <span>Virtual Research Lab</span>
+              </div>
+              <p className="text-[11px] text-[#536B73]">
+                Seeded fault ramps, baseline comparison & session export.
+              </p>
+            </Link>
+            <Link
+              href="/mission-replay"
+              className="p-4 rounded-xl bg-[#F4F7F6] border border-[#DCE5E3] hover:border-[#7865DB] transition space-y-1"
+            >
+              <div className="flex items-center gap-2 text-xs font-display font-bold text-[#142F36]">
+                <Layers className="w-4 h-4 text-[#5B46C4]" />
+                <span>Time Machine Replay</span>
+              </div>
+              <p className="text-[11px] text-[#536B73]">
+                Synchronized timeline scrubbing & before/after inspection.
+              </p>
+            </Link>
+          </div>
+        </div>
+      </section>
+
+      {/* SECTION 5 & 6: Research Analytics + Maintenance Intelligence */}
+      <section className="bg-white border-y border-[#DCE5E3] py-16 px-6">
+        <div className="max-w-7xl mx-auto grid grid-cols-1 md:grid-cols-2 gap-8">
+          <div className="vitrion-card p-6 space-y-4">
+            <div className="text-[11px] font-mono font-bold text-[#0F766E] uppercase tracking-widest">
+              05 · RESEARCH ANALYTICS
+            </div>
+            <h3 className="font-display text-2xl font-bold text-[#142F36]">
+              Honest ML Evaluation & Benchmark Provenance
+            </h3>
+            <p className="text-xs text-[#536B73] leading-relaxed">
+              Every metric in the Validation Explorer is loaded directly from{' '}
+              <code className="font-mono text-[#142F36]">ml/evaluation_metrics.json</code> (3,800 synthetic samples),
+              highlighting both strengths (high precision, fast vibration/misfire detection) and low-recall failure
+              modes on gradual drift without inflating numbers.
+            </p>
+            <Link href="/validation" className="inline-flex items-center gap-1.5 text-xs font-mono font-semibold text-[#0F766E] hover:underline">
+              <span>Inspect Validation Benchmarks →</span>
+            </Link>
+          </div>
+
+          <div className="vitrion-card p-6 space-y-4">
+            <div className="text-[11px] font-mono font-bold text-[#5B46C4] uppercase tracking-widest">
+              06 · MAINTENANCE INTELLIGENCE & REPORTS
+            </div>
+            <h3 className="font-display text-2xl font-bold text-[#142F36]">
+              Structured Inspection Records & Academic Reports
+            </h3>
+            <p className="text-xs text-[#536B73] leading-relaxed">
+              Keep manual operator notes strictly separated from model-generated summaries, track
+              inspection tasks, and export multi-format research reports (PDF, CSV, JSON, Printable HTML).
+            </p>
+            <div className="flex flex-wrap gap-4">
+              <Link href="/maintenance" className="inline-flex items-center gap-1.5 text-xs font-mono font-semibold text-[#0F766E] hover:underline">
+                <Wrench className="w-3.5 h-3.5" />
+                <span>Maintenance Workspace →</span>
+              </Link>
+              <Link href="/reports" className="inline-flex items-center gap-1.5 text-xs font-mono font-semibold text-[#5B46C4] hover:underline">
+                <FileText className="w-3.5 h-3.5" />
+                <span>Report Generator →</span>
+              </Link>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* SECTION 7: Software Architecture */}
+      <section id="architecture" className="max-w-7xl mx-auto px-6 py-16 w-full space-y-6">
+        <div>
+          <div className="text-[11px] font-mono font-bold text-[#0F766E] uppercase tracking-widest">
+            07 · SOFTWARE ARCHITECTURE PIPELINE
+          </div>
+          <h2 className="font-display text-3xl font-bold text-[#142F36] mt-1">
+            Deterministic Five-Stage Research Pipeline
+          </h2>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-5 gap-3">
+          {[
+            { step: '01', title: 'Synthetic Telemetry', desc: '26 channels & seeded physics simulator' },
+            { step: '02', title: 'Signal Validation', desc: 'Frozen, range, drift & rate checks' },
+            { step: '03', title: 'Grey-Box Analysis', desc: 'Normalized residuals & persistence filter' },
+            { step: '04', title: '3D & XAI Visuals', desc: 'WebGL Twin, Pulse charts & Neural UI' },
+            { step: '05', title: 'Research Report', desc: 'PDF, CSV, JSON & HTML export' },
+          ].map((stage) => (
+            <div key={stage.step} className="vitrion-card p-4 space-y-1.5">
+              <div className="text-[10px] font-mono font-bold text-[#0F766E]">STAGE {stage.step}</div>
+              <div className="font-display font-bold text-sm text-[#142F36]">{stage.title}</div>
+              <div className="text-xs text-[#536B73]">{stage.desc}</div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* SECTION 8: Technical Validation and Limitations */}
+      <section id="validation" className="max-w-7xl mx-auto px-6 pb-16 w-full">
+        <div className="vitrion-card p-6 sm:p-8 border-[#E9A23B]/50 bg-[#FFFDF8] space-y-4">
+          <div className="flex items-center gap-2 text-xs font-mono font-bold text-[#9A5B0B] uppercase">
+            <ShieldAlert className="w-4 h-4" />
+            <span>08 · Technical Validation & Research Limitations</span>
+          </div>
+          <h3 className="font-display text-2xl font-bold text-[#142F36]">
+            Independent Personal Research Demonstrator — Non-Operational Scope
+          </h3>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs text-[#536B73] leading-relaxed">
+            <div className="flex items-start gap-2">
+              <CheckCircle2 className="w-4 h-4 text-[#0D9488] shrink-0 mt-0.5" />
+              <span>
+                All telemetry streams, 3D geometries, and fault trajectories represent synthetic civilian
+                test-bench demonstrations rather than live hardware transducers or certified CAD.
+              </span>
+            </div>
+            <div className="flex items-start gap-2">
+              <CheckCircle2 className="w-4 h-4 text-[#0D9488] shrink-0 mt-0.5" />
+              <span>
+                VITRION AI is not certified avionics, a flight-control system, or an operational safety
+                decision tool; all RUL intervals and diagnoses are strictly for algorithmic exploration.
+              </span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* SECTION 9: Final Launch CTA */}
+      <section className="bg-white border-t border-[#DCE5E3] py-14 px-6 text-center">
+        <div className="max-w-3xl mx-auto space-y-5">
+          <h2 className="font-display text-3xl sm:text-4xl font-bold text-[#142F36]">
+            Ready to inspect VITRION 3.0?
+          </h2>
+          <p className="text-sm text-[#536B73]">
+            Launch the Intelligence Console for live synchronized analytics, or jump straight into the
+            interactive 3D Digital Twin.
+          </p>
+          <div className="flex flex-wrap items-center justify-center gap-3">
+            <Link
+              href="/dashboard"
+              className="px-6 py-3 rounded-xl text-sm font-semibold bg-[#0D9488] hover:bg-[#0F766E] text-white shadow-ceramic transition inline-flex items-center gap-2"
+            >
+              <span>Launch Intelligence Console</span>
+              <ArrowRight className="w-4 h-4" />
+            </Link>
+            <Link
+              href="/digital-twin"
+              className="px-6 py-3 rounded-xl text-sm font-semibold bg-[#F4F7F6] hover:bg-[#EAF0EE] text-[#142F36] border border-[#DCE5E3] transition"
+            >
+              Explore Digital Twin
+            </Link>
+          </div>
+        </div>
+      </section>
+
+      {/* SECTION 10: Professional Footer */}
+      <footer className="border-t border-[#DCE5E3] bg-[#F4F7F6] py-8 px-6">
+        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4 text-xs font-mono text-[#536B73]">
+          <div className="flex items-center gap-2.5">
+            <VitrionLogo size={24} />
+            <span>
+              <strong className="text-[#142F36]">VITRION AI · VITRION 3.0</strong> · Beyond Monitoring. Into Intelligence.
+            </span>
+          </div>
+          <div className="text-center sm:text-right max-w-xl text-[11px]">
+            Independent personal engineering research project. Synthetic telemetry & civilian test-bench
+            demonstrator only. Not certified avionics or an operational safety system.
+          </div>
+        </div>
       </footer>
     </div>
   );
