@@ -1,123 +1,250 @@
 'use client';
 
 import React from 'react';
+import Link from 'next/link';
 import { useAppState } from '@/lib/useAppState';
 import { HealthRing } from '@/components/ui/HealthRing';
-import { HeartPulse, CheckCircle2, AlertTriangle, AlertOctagon, TrendingUp, Sliders } from 'lucide-react';
+import { DOCUMENTED_HEALTH_WEIGHTS } from '@/lib/engine/healthCalculator';
+import { TwinPartId } from '@/components/digital-twin/engineParts';
+import {
+  HeartPulse,
+  Flame,
+  Thermometer,
+  Droplets,
+  Fuel,
+  Zap,
+  RotateCw,
+  Radio,
+  ArrowUpRight,
+  Info,
+} from 'lucide-react';
 
-export default function EngineHealthPage() {
+interface ExplorerCardSpec {
+  id: TwinPartId;
+  title: string;
+  category: string;
+  weightLabel: string;
+  score: number;
+  icon: React.ComponentType<{ className?: string }>;
+  observation: string;
+  stateType: 'NORMAL_SIMULATED' | 'WARNING' | 'CRITICAL' | 'RESEARCH_ONLY';
+}
+
+export default function ComponentHealthExplorerPage() {
   const state = useAppState();
   const h = state.health;
   const t = state.currentTelemetry;
+  const sensor = state.sensorReport;
 
-  const thresholds = [
-    { label: 'NORMAL', range: '90 – 100%', color: 'text-emerald-400 border-emerald-500/30 bg-emerald-500/10', desc: 'All physical parameters well within aerospace safety envelope.' },
-    { label: 'GOOD / MONITOR', range: '75 – 89%', color: 'text-amber-400 border-amber-500/30 bg-amber-500/10', desc: 'Slight thermal or vibration deviation; continuous monitoring advised.' },
-    { label: 'DEGRADED', range: '50 – 74%', color: 'text-orange-400 border-orange-500/30 bg-orange-500/10', desc: 'Subsystem performance compromised; requires maintenance attention.' },
-    { label: 'CRITICAL', range: '< 50%', color: 'text-rose-400 border-rose-500/30 bg-rose-500/10', desc: 'Immediate ground-risk; hydraulic or combustion failure imminent.' },
+  const cards: ExplorerCardSpec[] = [
+    {
+      id: 'combustion',
+      title: 'Engine Components & Combustion',
+      category: 'Cylinders 1–4',
+      weightLabel: `${Math.round(DOCUMENTED_HEALTH_WEIGHTS.combustion * 100)}% Composite Weight`,
+      score: h.combustion,
+      icon: Flame,
+      observation: `EGT Avg ${t.egt_avg}°C (Cyl 3: ${t.egt_3}°C) · Efficiency ${t.efficiency}%`,
+      stateType: h.combustion < 60 ? 'CRITICAL' : h.combustion < 85 ? 'WARNING' : 'NORMAL_SIMULATED',
+    },
+    {
+      id: 'cooling',
+      title: 'Thermal Management System',
+      category: 'Cooling & Cylinder Heads',
+      weightLabel: `${Math.round(DOCUMENTED_HEALTH_WEIGHTS.thermal * 100)}% Composite Weight`,
+      score: h.cooling,
+      icon: Thermometer,
+      observation: `CHT Avg ${t.cht_avg}°C · Ambient ${t.ambient_temperature}°C`,
+      stateType: h.cooling < 60 ? 'CRITICAL' : h.cooling < 85 ? 'WARNING' : 'NORMAL_SIMULATED',
+    },
+    {
+      id: 'lubrication',
+      title: 'Lubrication System',
+      category: 'Oil Gallery & Sump',
+      weightLabel: `${Math.round(DOCUMENTED_HEALTH_WEIGHTS.lubrication * 100)}% Composite Weight`,
+      score: h.lubrication,
+      icon: Droplets,
+      observation: `Oil Pressure ${t.oil_pressure} bar · Oil Temp ${t.oil_temperature}°C`,
+      stateType: h.lubrication < 60 ? 'CRITICAL' : h.lubrication < 85 ? 'WARNING' : 'NORMAL_SIMULATED',
+    },
+    {
+      id: 'fuel_system',
+      title: 'Fuel Delivery & Injection',
+      category: 'Fuel Rail & Timing',
+      weightLabel: `${Math.round(DOCUMENTED_HEALTH_WEIGHTS.fuel_system * 100)}% Composite Weight`,
+      score: h.fuel_system,
+      icon: Fuel,
+      observation: `Fuel Flow ${t.fuel_flow} L/h · Timing ${t.injection_timing}°BTDC`,
+      stateType: h.fuel_system < 60 ? 'CRITICAL' : h.fuel_system < 85 ? 'WARNING' : 'NORMAL_SIMULATED',
+    },
+    {
+      id: 'crankshaft',
+      title: 'Mechanical & Vibration',
+      category: 'Crankshaft & Bearings',
+      weightLabel: `${Math.round(DOCUMENTED_HEALTH_WEIGHTS.vibration * 100)}% Composite Weight`,
+      score: h.crankshaft,
+      icon: RotateCw,
+      observation: `Speed ${t.rpm} RPM · Vib RMS ${t.vibration_rms} mm/s`,
+      stateType: h.crankshaft < 60 ? 'CRITICAL' : h.crankshaft < 85 ? 'WARNING' : 'NORMAL_SIMULATED',
+    },
+    {
+      id: 'electrical',
+      title: 'Electrical System',
+      category: 'Alternator & 28V DC Bus',
+      weightLabel: `${Math.round(DOCUMENTED_HEALTH_WEIGHTS.electrical * 100)}% Composite Weight`,
+      score: h.electrical,
+      icon: Zap,
+      observation: `Bus ${t.battery_voltage} V · Alternator ${t.alternator_current} A`,
+      stateType: h.electrical < 60 ? 'CRITICAL' : h.electrical < 85 ? 'WARNING' : 'NORMAL_SIMULATED',
+    },
+    {
+      id: 'sensors',
+      title: 'Sensors & Signal Integrity',
+      category: 'Transducers & CAN Bus',
+      weightLabel: `${Math.round(DOCUMENTED_HEALTH_WEIGHTS.sensors * 100)}% Composite Weight`,
+      score: h.sensors,
+      icon: Radio,
+      observation: `${sensor.validChannelCount} Healthy · ${sensor.suspectChannelCount} Suspect · ${sensor.failedChannelCount} Failed`,
+      stateType: h.sensors < 60 ? 'CRITICAL' : h.sensors < 85 ? 'WARNING' : 'NORMAL_SIMULATED',
+    },
+    {
+      id: 'exhaust',
+      title: 'Exhaust & Turbo Derived Index',
+      category: 'Secondary Research Metric',
+      weightLabel: 'Research-Only Indicator',
+      score: h.exhaust,
+      icon: Flame,
+      observation: `Derived from EGT Avg (${t.egt_avg}°C) & Boost (${t.manifold_pressure} hPa)`,
+      stateType: 'RESEARCH_ONLY',
+    },
+    {
+      id: 'propeller',
+      title: 'Reduction Drive Derived Index',
+      category: 'Secondary Research Metric',
+      weightLabel: 'Research-Only Indicator',
+      score: h.propeller,
+      icon: RotateCw,
+      observation: `Derived from Vibration Peak (${t.vibration_peak} mm/s) & Load (${t.engine_load}%)`,
+      stateType: 'RESEARCH_ONLY',
+    },
   ];
+
+  const badgeStyle = (st: ExplorerCardSpec['stateType']) => {
+    switch (st) {
+      case 'CRITICAL':
+        return { label: 'Critical Threshold', cls: 'bg-[#FEE2E2] text-[#B4232E] border-[#DC525D]/35' };
+      case 'WARNING':
+        return { label: 'Warning', cls: 'bg-[#FEF3C7] text-[#9A5B0B] border-[#E9A23B]/40' };
+      case 'RESEARCH_ONLY':
+        return { label: 'Research-Only', cls: 'bg-[#EDE9FE] text-[#5B46C4] border-[#7865DB]/30' };
+      default:
+        return { label: 'Normal Simulated', cls: 'bg-[#DDF5EC] text-[#0F766E] border-[#0D9488]/25' };
+    }
+  };
 
   return (
     <div className="space-y-6">
-      <div className="p-4 rounded-xl bg-[#0c1220] border border-slate-800">
-        <h1 className="text-lg font-bold text-white tracking-wide flex items-center gap-2">
-          <HeartPulse className="w-5 h-5 text-emerald-400" />
-          <span>ENGINE HEALTH INDEX & DEGRADATION MATRIX</span>
-        </h1>
-        <p className="text-xs text-slate-400 mt-1">
-          Weighted multi-tier health formulation combining thermodynamics, hydrodynamic oil pressure, rotational vibration harmonics, and electrical continuity.
-        </p>
-      </div>
-
-      {/* Main Health Ring & Key Drivers */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div className="aerospace-panel p-6 flex flex-col items-center justify-center text-center">
-          <HealthRing score={h.overall} size={200} strokeWidth={14} label="COMPOSITE ENGINE HEALTH" sublabel={`Status: ${h.status}`} />
-          <div className="mt-6 w-full space-y-2 text-xs font-mono text-slate-400 border-t border-slate-800 pt-4">
-            <div className="flex justify-between">
-              <span>Health Confidence:</span>
-              <strong className="text-emerald-400">{h.confidence}%</strong>
-            </div>
-            <div className="flex justify-between">
-              <span>Wear Velocity:</span>
-              <strong className="text-white">{state.rul.degradationRatePerHour} pts/hr</strong>
-            </div>
-            <div className="flex justify-between">
-              <span>Operating Hours:</span>
-              <strong className="text-white">{t.engine_hours} hrs</strong>
-            </div>
+      <div className="vitrion-card p-5 flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-3.5">
+          <div className="p-2.5 rounded-xl bg-[#DDF5EC] border border-[#0D9488]/25 text-[#0F766E]">
+            <HeartPulse className="w-6 h-6" />
+          </div>
+          <div>
+            <h1 className="font-display text-xl font-bold text-[#142F36]">
+              Component Health Explorer
+            </h1>
+            <p className="text-xs text-[#536B73]">
+              Deterministic weighted penalty breakdown across calibrated engine subsystems with direct 3D Digital Twin links.
+            </p>
           </div>
         </div>
 
-        {/* Traffic Light Threshold Standards */}
-        <div className="lg:col-span-2 aerospace-panel p-6 space-y-4">
-          <h3 className="text-xs font-mono font-bold text-slate-300 uppercase">
-            HEALTH THRESHOLD CLASSIFICATION STANDARDS
-          </h3>
-          <div className="space-y-3">
-            {thresholds.map((th) => (
-              <div key={th.label} className="bg-slate-900/80 border border-slate-800 p-3 rounded-lg flex items-center justify-between gap-4">
-                <div className="space-y-0.5">
-                  <div className="flex items-center gap-2">
-                    <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold border ${th.color}`}>
-                      {th.label}
+        {/* Consistent State Legend */}
+        <div className="flex flex-wrap items-center gap-2 text-[10px] font-mono">
+          <span className="px-2 py-0.5 rounded-full bg-[#DDF5EC] text-[#0F766E] font-bold">Normal Simulated</span>
+          <span className="px-2 py-0.5 rounded-full bg-[#FEF3C7] text-[#9A5B0B] font-bold">Warning</span>
+          <span className="px-2 py-0.5 rounded-full bg-[#FEE2E2] text-[#B4232E] font-bold">Critical</span>
+          <span className="px-2 py-0.5 rounded-full bg-[#EDE9FE] text-[#5B46C4] font-bold">Research-Only</span>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <div className="lg:col-span-4 vitrion-card p-6 flex flex-col items-center justify-between space-y-4">
+          <HealthRing
+            score={h.overall}
+            size={170}
+            label="COMPOSITE HEALTH INDEX"
+            sublabel={`Status: ${h.status} · Confidence ${h.confidence}%`}
+          />
+          <div className="w-full p-3.5 rounded-xl bg-[#F4F7F6] border border-[#DCE5E3] text-xs space-y-1.5">
+            <div className="font-mono font-bold text-[10px] text-[#536B73] uppercase">
+              Active Formula (lib/engine/healthCalculator.ts)
+            </div>
+            <p className="font-mono text-[11px] text-[#142F36]">
+              Health = 100 − Σ(Penalty_i × Weight_i)
+            </p>
+            <p className="text-[11px] text-[#536B73]">
+              Weights: 22% Combustion, 18% Thermal, 18% Lubrication, 16% Vibration, 12% Fuel, 8% Electrical, 6% Sensors.
+            </p>
+          </div>
+        </div>
+
+        <div className="lg:col-span-8 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
+          {cards.map((c) => {
+            const Icon = c.icon;
+            const b = badgeStyle(c.stateType);
+            return (
+              <div key={c.id} className="vitrion-card p-4 flex flex-col justify-between space-y-3">
+                <div className="space-y-2.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="p-2 rounded-lg bg-[#F4F7F6] border border-[#DCE5E3] text-[#0F766E]">
+                      <Icon className="w-4 h-4" />
+                    </div>
+                    <span className={`px-2 py-0.5 rounded-full text-[9px] font-mono font-bold border ${b.cls}`}>
+                      {b.label}
                     </span>
-                    <strong className="text-xs font-mono text-white">{th.range}</strong>
                   </div>
-                  <p className="text-xs text-slate-400">{th.desc}</p>
+
+                  <div>
+                    <h2 className="font-display font-bold text-sm text-[#142F36]">{c.title}</h2>
+                    <div className="text-[10px] font-mono text-[#536B73]">{c.weightLabel}</div>
+                  </div>
+
+                  <div className="space-y-1">
+                    <div className="flex items-baseline justify-between text-xs font-mono">
+                      <span className="text-[#536B73]">Health Score</span>
+                      <span className="font-bold text-[#142F36]">{c.score}%</span>
+                    </div>
+                    <div className="w-full h-1.5 rounded-full bg-[#EAF0EE] overflow-hidden">
+                      <div
+                        className="h-full rounded-full transition-all duration-500"
+                        style={{
+                          width: `${c.score}%`,
+                          backgroundColor: c.score >= 85 ? '#0D9488' : c.score >= 60 ? '#E9A23B' : '#DC525D',
+                        }}
+                      />
+                    </div>
+                  </div>
+
+                  <p className="text-[11px] font-mono text-[#536B73]">{c.observation}</p>
                 </div>
-                {h.status === th.label.split(' ')[0] && (
-                  <span className="text-[10px] font-mono font-bold text-cyan-400 px-2 py-1 rounded bg-cyan-950/60 border border-cyan-500/40 shrink-0">
-                    CURRENT STATE
-                  </span>
-                )}
+
+                <Link
+                  href={`/digital-twin?component=${c.id}`}
+                  className="pt-2.5 border-t border-[#DCE5E3]/70 text-[11px] font-mono font-semibold text-[#0F766E] hover:underline flex items-center justify-between"
+                >
+                  <span>Inspect in 3D Model</span>
+                  <ArrowUpRight className="w-3.5 h-3.5" />
+                </Link>
               </div>
-            ))}
-          </div>
+            );
+          })}
         </div>
       </div>
 
-      {/* Subsystems Detailed Score Breakdown */}
-      <div className="aerospace-panel p-6 space-y-4">
-        <h3 className="text-xs font-mono font-bold text-slate-300 uppercase">
-          SUBSYSTEM COMPONENT HEALTH BREAKDOWN
-        </h3>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {[
-            { name: 'Combustion System', score: h.combustion, weight: '20%', formula: 'Coupled CHT/EGT balance & efficiency' },
-            { name: 'Lubrication Circuit', score: h.lubrication, weight: '18%', formula: 'Oil line pressure & sump temperature' },
-            { name: 'Cooling System', score: h.cooling, weight: '14%', formula: 'Cylinder head temp margins & radiator delta' },
-            { name: 'Fuel Injection', score: h.fuel_system, weight: '12%', formula: 'Specific fuel consumption & balance' },
-            { name: 'Crankshaft & Assembly', score: h.crankshaft, weight: '12%', formula: 'Vibration RMS & rotational harmonics' },
-            { name: 'Turbocharger & Exhaust', score: h.exhaust, weight: '10%', formula: 'Turbine inlet temperature & backpressure' },
-            { name: 'Propeller Reduction', score: h.propeller, weight: '5%', formula: 'Gearbox resonance & thrust stability' },
-            { name: 'Electrical & FADEC', score: h.electrical, weight: '5%', formula: '28V generator bus & battery health' },
-            { name: 'Sensor Telemetry Fusion', score: h.sensors, weight: '4%', formula: 'CAN bus parity & transducer plausibility' },
-          ].map((sub) => (
-            <div key={sub.name} className="bg-slate-900/80 border border-slate-800 p-4 rounded-lg space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-white">{sub.name}</span>
-                <span className="text-[10px] font-mono text-cyan-400 bg-cyan-950/40 px-1.5 py-0.5 rounded border border-cyan-500/30">
-                  Weight: {sub.weight}
-                </span>
-              </div>
-              <div className="flex items-baseline justify-between font-mono">
-                <span className="text-2xl font-bold text-white">{sub.score}%</span>
-                <span className="text-xs text-slate-400">
-                  {sub.score >= 90 ? 'Nominal' : sub.score >= 75 ? 'Monitor' : 'Degraded'}
-                </span>
-              </div>
-              <div className="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden">
-                <div
-                  className={`h-full ${sub.score >= 90 ? 'bg-emerald-500' : sub.score >= 75 ? 'bg-amber-500' : 'bg-rose-500'}`}
-                  style={{ width: `${sub.score}%` }}
-                />
-              </div>
-              <div className="text-[10px] text-slate-500 font-mono pt-1">{sub.formula}</div>
-            </div>
-          ))}
-        </div>
+      <div className="vitrion-card p-4 text-xs font-mono text-[#536B73] flex items-center gap-2">
+        <Info className="w-4 h-4 text-[#0D9488] shrink-0" />
+        <span>{h.disclaimer}</span>
       </div>
     </div>
   );

@@ -1,10 +1,22 @@
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
+import Link from 'next/link';
 import { useAppState } from '@/lib/useAppState';
+import {
+  injectFault,
+  clearFault,
+  setFlightState,
+  setResearchNotes,
+  setWidgetVisibility,
+  restoreDefaultWidgets,
+  saveResearchSession,
+} from '@/lib/store';
+import { FlightState, ActiveFaultType } from '@/lib/types';
 import { MetricCard } from '@/components/ui/MetricCard';
 import { HealthRing } from '@/components/ui/HealthRing';
 import { TelemetryCharts } from '@/components/charts/TelemetryCharts';
+import { DigitalTwinEngine } from '@/components/digital-twin/DigitalTwinEngine';
 import {
   HeartPulse,
   Hourglass,
@@ -15,267 +27,327 @@ import {
   Thermometer,
   ShieldCheck,
   AlertTriangle,
-  Flame,
+  FlaskConical,
   Radio,
-  Clock,
-  Compass,
+  Sparkles,
+  SlidersHorizontal,
+  RotateCcw,
+  FileText,
+  Bookmark,
   CheckCircle2,
-  Wrench,
 } from 'lucide-react';
-import Link from 'next/link';
 
-export default function ExecutiveDashboardPage() {
+export default function IntelligenceDashboardPage() {
   const state = useAppState();
   const t = state.currentTelemetry;
   const h = state.health;
   const a = state.anomalies;
   const r = state.rul;
-  const physics = state.physicsOutput;
   const sensor = state.sensorReport;
   const risk = state.missionAssessment;
   const topFault = state.faults.length > 0 ? state.faults[0] : null;
 
-  const suitabilityBadgeColor =
+  const [customizeOpen, setCustomizeOpen] = useState(false);
+  const [sessionSavedMsg, setSessionSavedMsg] = useState<string | null>(null);
+
+  const isVisible = (id: string) =>
+    state.dashboardWidgets.find((w) => w.id === id)?.visible ?? true;
+
+  const suitabilityClass =
     risk.assessment === 'GO'
-      ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/50'
+      ? 'bg-[#DDF5EC] text-[#0F766E] border-[#0D9488]/30'
       : risk.assessment === 'CONDITIONAL_GO'
-      ? 'bg-amber-500/20 text-amber-300 border-amber-500/50'
-      : 'bg-rose-500/20 text-rose-300 border-rose-500/50';
+      ? 'bg-[#FEF3C7] text-[#9A5B0B] border-[#E9A23B]/40'
+      : 'bg-[#FEE2E2] text-[#B4232E] border-[#DC525D]/40';
+
+  const handleQuickSaveSession = () => {
+    const rec = saveResearchSession(
+      `${state.activeFault.type === 'NONE' ? 'Nominal' : state.activeFault.type} Snapshot`,
+      state.researchNotes
+    );
+    setSessionSavedMsg(`Saved "${rec.name}"`);
+    setTimeout(() => setSessionSavedMsg(null), 2500);
+  };
 
   return (
     <div className="space-y-6">
-      {/* Top Banner: Mission Status & Connection Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-4 p-4 rounded-xl bg-gradient-to-r from-slate-900 via-[#0d1527] to-slate-900 border border-slate-800">
-        <div className="flex items-center gap-3">
-          <div className="p-2.5 rounded-lg bg-cyan-500/10 border border-cyan-500/30 text-cyan-400">
+      {/* Top Command Banner */}
+      <div className="vitrion-card p-5 flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-3.5">
+          <div className="p-2.5 rounded-xl bg-[#DDF5EC] border border-[#0D9488]/25 text-[#0F766E]">
             <ShieldCheck className="w-6 h-6" />
           </div>
           <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-lg font-bold text-white tracking-wide">
-                EXECUTIVE PROPULSION HEALTH & MISSION OVERVIEW
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="font-display text-xl font-bold text-[#142F36]">
+                VITRION Intelligence Console
               </h1>
-              <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-black border uppercase tracking-wider ${suitabilityBadgeColor}`}>
-                SUITABILITY: {risk.assessment.replace(/_/g, ' ')}
+              <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold border uppercase ${suitabilityClass}`}>
+                BENCH STATUS: {risk.assessment.replace(/_/g, ' ')}
               </span>
             </div>
-            <p className="text-xs text-slate-400 mt-0.5">
-              Mission: <strong className="text-white">{state.missionId}</strong> | Airframe: <strong className="text-white">{state.uavId}</strong> | Engine: <strong className="text-cyan-400">{state.engineId}</strong> | Flight State: <strong className="text-cyan-400">{t.flight_state}</strong> ({t.rpm} RPM)
+            <p className="text-xs font-mono text-[#536B73] mt-1">
+              Unit: <strong className="text-[#142F36]">{state.engineId}</strong> · Bench:{' '}
+              <strong className="text-[#142F36]">{state.uavId}</strong> · Phase:{' '}
+              <strong className="text-[#0F766E]">{t.flight_state}</strong> ({t.rpm} RPM)
             </p>
           </div>
         </div>
 
-        {/* Operational Status Chips */}
         <div className="flex flex-wrap items-center gap-2 text-xs font-mono">
-          <div className="px-2.5 py-1 rounded bg-slate-900/90 border border-slate-700 text-slate-300 flex items-center gap-1.5">
-            <Radio className="w-3.5 h-3.5 text-emerald-400 animate-pulse" />
-            <span>CAN: ACTIVE (1 Hz)</span>
+          <div className="px-2.5 py-1.5 rounded-lg bg-[#F4F7F6] border border-[#DCE5E3] text-[#142F36] flex items-center gap-1.5">
+            <Radio className={`w-3.5 h-3.5 ${state.isSimulating ? 'text-[#0D9488] animate-vitrion-pulse' : 'text-[#9A5B0B]'}`} />
+            <span>{state.isSimulating ? `SYNC ${state.simulationRateHz} Hz` : 'PAUSED'}</span>
           </div>
 
-          <div className="px-2.5 py-1 rounded bg-slate-900/90 border border-slate-700 text-slate-300 flex items-center gap-1.5">
-            <Clock className="w-3.5 h-3.5 text-slate-500" />
-            <span>SYNC: {t.timestamp.slice(11, 19)} UTC</span>
-          </div>
-
-          <Link
-            href="/digital-twin"
-            className="px-3 py-1 rounded-lg text-xs font-mono font-bold bg-slate-800 hover:bg-slate-700 text-cyan-300 border border-slate-700 transition"
+          <button
+            type="button"
+            onClick={handleQuickSaveSession}
+            className="px-3 py-1.5 rounded-lg bg-white border border-[#DCE5E3] hover:border-[#0D9488] text-[#142F36] font-semibold flex items-center gap-1.5 transition"
           >
-            Digital Twin
-          </Link>
+            <Bookmark className="w-3.5 h-3.5 text-[#0D9488]" />
+            <span>Save Session</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setCustomizeOpen(!customizeOpen)}
+            className="px-3 py-1.5 rounded-lg bg-white border border-[#DCE5E3] hover:border-[#7865DB] text-[#142F36] font-semibold flex items-center gap-1.5 transition"
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5 text-[#5B46C4]" />
+            <span>Widgets</span>
+          </button>
+
           <Link
             href="/fault-lab"
-            className="px-3 py-1 rounded-lg text-xs font-mono font-bold bg-rose-950/40 hover:bg-rose-900/50 text-rose-300 border border-rose-500/40 transition flex items-center gap-1.5"
+            className="px-3 py-1.5 rounded-lg bg-[#0D9488] hover:bg-[#0F766E] text-white font-semibold flex items-center gap-1.5 transition"
           >
-            <Flame className="w-3.5 h-3.5" />
-            <span>Fault Lab</span>
+            <FlaskConical className="w-3.5 h-3.5" />
+            <span>Virtual Lab</span>
           </Link>
         </div>
       </div>
 
-      {/* Model Validity & Primary Alert Banner */}
-      {topFault ? (
-        <div className="p-4 rounded-xl bg-rose-950/30 border border-rose-500/60 flex flex-wrap items-center justify-between gap-4 text-xs font-mono">
-          <div className="flex items-start gap-3">
-            <AlertTriangle className="w-5 h-5 text-rose-400 shrink-0 mt-0.5" />
-            <div>
-              <div className="flex items-center gap-2">
-                <strong className="text-white uppercase font-bold text-sm">
-                  TOP SUSPECTED FAULT: {topFault.faultName}
-                </strong>
-                <span className="px-2 py-0.2 rounded bg-rose-500 text-white font-bold text-[10px]">
-                  {topFault.probability}% CONFIDENCE
-                </span>
-                {topFault.affectedCylinder && (
-                  <span className="px-1.5 py-0.2 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 text-[10px]">
-                    CYLINDER #{topFault.affectedCylinder}
-                  </span>
-                )}
-              </div>
-              <p className="text-slate-300 text-[11px] mt-1">
-                {topFault.explanation}
-              </p>
-              <div className="text-cyan-300 text-[11px] mt-1 font-semibold flex items-center gap-1">
-                <Wrench className="w-3.5 h-3.5" />
-                <span>Directive: {topFault.recommendedInspection}</span>
-              </div>
-            </div>
-          </div>
-
-          <Link
-            href="/diagnostics"
-            className="px-3.5 py-1.5 rounded bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs shrink-0 transition shadow"
-          >
-            Inspect AI Root Cause →
-          </Link>
-        </div>
-      ) : (
-        <div className="p-3 rounded-xl bg-slate-900/60 border border-slate-800 flex items-center justify-between gap-3 text-xs font-mono text-slate-300">
-          <div className="flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-            <span>No critical propulsion fault signatures detected. Model confidence: {physics.modelConfidence}%.</span>
-          </div>
-          <span className="text-slate-500">
-            VALIDITY: {physics.validityRegion}
-          </span>
+      {sessionSavedMsg && (
+        <div className="p-3 rounded-xl bg-[#DDF5EC] border border-[#0D9488]/30 text-xs font-mono text-[#0F766E] flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4" />
+          <span>{sessionSavedMsg} — Available in Historical Replay & Trends.</span>
         </div>
       )}
 
-      {/* Top 8 KPI Metric Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-3">
-        {/* 1. COMPOSITE HEALTH */}
-        <MetricCard
-          title="ENGINE HEALTH"
-          value={`${h.overall}%`}
-          subtext={`Status: ${h.status}`}
-          icon={HeartPulse}
-          status={h.overall >= 90 ? 'healthy' : h.overall >= 75 ? 'warning' : 'critical'}
-          trend={h.overall >= 90 ? 'neutral' : 'down'}
-        />
-
-        {/* 2. RUL ESTIMATION */}
-        <MetricCard
-          title="ESTIMATED RUL"
-          value={r.estimatedHours}
-          unit="hrs"
-          subtext={`[${r.confidenceInterval[0]}–${r.confidenceInterval[1]}h]`}
-          icon={Hourglass}
-          status={r.estimatedHours > 80 ? 'healthy' : r.estimatedHours > 40 ? 'warning' : 'critical'}
-        />
-
-        {/* 3. ANOMALY SCORE */}
-        <MetricCard
-          title="ANOMALY SCORE"
-          value={a.score}
-          subtext={a.classification}
-          icon={Brain}
-          status={a.score < 0.40 ? 'healthy' : a.score < 0.65 ? 'warning' : 'critical'}
-        />
-
-        {/* 4. SENSOR CONFIDENCE */}
-        <MetricCard
-          title="SENSOR CONF"
-          value={`${sensor.overallSensorConfidence}%`}
-          subtext={sensor.anomalyClassification}
-          icon={Activity}
-          status={sensor.overallSensorConfidence >= 85 ? 'healthy' : 'warning'}
-        />
-
-        {/* 5. EFFICIENCY */}
-        <MetricCard
-          title="EFFICIENCY"
-          value={`${t.efficiency}%`}
-          subtext="Thermal-to-Work"
-          icon={Gauge}
-          status={t.efficiency > 28 ? 'healthy' : 'warning'}
-        />
-
-        {/* 6. VIBRATION HEALTH */}
-        <MetricCard
-          title="VIBRATION"
-          value={`${h.crankshaft}%`}
-          subtext={`${t.vibration_rms} mm/s`}
-          icon={Activity}
-          status={h.crankshaft >= 85 ? 'healthy' : h.crankshaft >= 60 ? 'warning' : 'critical'}
-        />
-
-        {/* 7. OIL SYSTEM */}
-        <MetricCard
-          title="OIL SYSTEM"
-          value={`${h.lubrication}%`}
-          subtext={`${t.oil_pressure} bar`}
-          icon={Droplets}
-          status={h.lubrication >= 85 ? 'healthy' : h.lubrication >= 60 ? 'warning' : 'critical'}
-        />
-
-        {/* 8. THERMAL */}
-        <MetricCard
-          title="THERMAL"
-          value={`${h.cooling}%`}
-          subtext={`CHT: ${t.cht_avg}°C`}
-          icon={Thermometer}
-          status={h.cooling >= 85 ? 'healthy' : h.cooling >= 60 ? 'warning' : 'critical'}
-        />
-      </div>
-
-      {/* Middle Section: Synchronized Health Ring & Subsystem Health Breakdown */}
-      <div className="grid grid-cols-1 lg:grid-cols-4 gap-4">
-        {/* Overall Health Ring */}
-        <div className="aerospace-panel p-5 flex flex-col items-center justify-center text-center">
-          <HealthRing
-            score={h.overall}
-            size={160}
-            strokeWidth={12}
-            label="SYNCHRONIZED HEALTH"
-            sublabel={`Status: ${h.status} (${h.confidence}% Sensor Conf)`}
-          />
-          <div className="mt-4 w-full grid grid-cols-2 gap-2 text-center text-[11px] font-mono border-t border-slate-800 pt-3">
-            <div className="bg-slate-900/60 p-1.5 rounded">
-              <span className="text-slate-400 block">Operating Hours:</span>
-              <strong className="text-white">{t.engine_hours} hrs</strong>
-            </div>
-            <div className="bg-slate-900/60 p-1.5 rounded">
-              <span className="text-slate-400 block">Fuel Tank:</span>
-              <strong className="text-cyan-400">{t.fuel_level} L</strong>
-            </div>
+      {/* Widget Customizer Panel */}
+      {customizeOpen && (
+        <div className="vitrion-card p-4 space-y-3">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-mono font-bold text-[#142F36] uppercase">
+              Customize Intelligence Console Widgets
+            </span>
+            <button
+              type="button"
+              onClick={restoreDefaultWidgets}
+              className="text-xs font-mono text-[#0F766E] hover:underline flex items-center gap-1"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Restore Default Layout</span>
+            </button>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+            {state.dashboardWidgets.map((w) => (
+              <label
+                key={w.id}
+                className="flex items-center gap-2 p-2.5 rounded-lg bg-[#F4F7F6] border border-[#DCE5E3] text-xs cursor-pointer"
+              >
+                <input
+                  type="checkbox"
+                  checked={w.visible}
+                  onChange={(e) => setWidgetVisibility(w.id, e.target.checked)}
+                  className="accent-[#0D9488]"
+                />
+                <span className="text-[#142F36] font-medium">{w.label}</span>
+              </label>
+            ))}
           </div>
         </div>
+      )}
 
-        {/* Subsystems Matrix */}
-        <div className="lg:col-span-3 aerospace-panel p-5 space-y-3">
-          <div className="flex items-center justify-between">
-            <h3 className="text-xs font-mono font-bold text-slate-300 uppercase">
-              SUBSYSTEM REAL-TIME HEALTH MATRIX (PHYSICS-INFORMED DEGRADATION SCORING)
-            </h3>
-            <Link href="/digital-twin" className="text-xs font-mono text-cyan-400 hover:underline">
-              Open 9-Subsystem Digital Twin →
+      {/* Active Anomaly / Nominal Banner */}
+      {topFault ? (
+        <div className="vitrion-card p-4 border-[#DC525D]/45 bg-[#FFF7F7] flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <AlertTriangle className="w-5 h-5 text-[#B4232E] shrink-0 mt-0.5" />
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <strong className="text-sm font-display text-[#142F36]">
+                  Active Synthetic Diagnosis: {topFault.faultName}
+                </strong>
+                <span className="px-2 py-0.5 rounded-full bg-[#FEE2E2] text-[#B4232E] font-mono font-bold text-[10px]">
+                  Model Score: {topFault.probability}%
+                </span>
+              </div>
+              <p className="text-xs text-[#536B73] mt-1">{topFault.explanation}</p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={clearFault}
+              className="px-3 py-1.5 rounded-lg text-xs font-mono font-semibold bg-white border border-[#DCE5E3] text-[#142F36] hover:border-[#0D9488]"
+            >
+              Clear Fault
+            </button>
+            <Link
+              href="/diagnostics"
+              className="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-[#DC525D] hover:bg-[#B4232E] text-white transition"
+            >
+              Inspect XAI Evidence →
             </Link>
           </div>
+        </div>
+      ) : (
+        <div className="vitrion-card p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs font-mono">
+          <div className="flex items-center gap-2 text-[#0F766E]">
+            <CheckCircle2 className="w-4 h-4" />
+            <span>
+              Nominal synthetic profile active · Physics confidence: {state.physicsOutput.modelConfidence}% ({state.physicsOutput.validityRegion})
+            </span>
+          </div>
+          <span className="text-[#536B73]">Buffer: {state.telemetryHistory.length}/180 frames</span>
+        </div>
+      )}
 
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3 text-xs font-mono">
+      {/* Widget 1: KPI Cards */}
+      {isVisible('kpi-cards') && (
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
+          <MetricCard
+            title="Engine Health"
+            value={`${h.overall}%`}
+            subtext={h.status}
+            icon={HeartPulse}
+            status={h.overall >= 90 ? 'healthy' : h.overall >= 75 ? 'warning' : 'critical'}
+          />
+          <MetricCard
+            title="Est. RUL"
+            value={r.estimatedHours}
+            unit="hrs"
+            subtext={`[${r.confidenceInterval[0]}–${r.confidenceInterval[1]}h]`}
+            icon={Hourglass}
+            status={r.estimatedHours > 80 ? 'healthy' : r.estimatedHours > 40 ? 'warning' : 'critical'}
+          />
+          <MetricCard
+            title="Anomaly"
+            value={a.score}
+            subtext={a.classification}
+            icon={Brain}
+            status={a.score < 0.4 ? 'healthy' : a.score < 0.65 ? 'warning' : 'critical'}
+          />
+          <MetricCard
+            title="Sensor Qual"
+            value={`${sensor.overallSensorConfidence}%`}
+            subtext={`${sensor.validChannelCount}/16 healthy`}
+            icon={Activity}
+            status={sensor.overallSensorConfidence >= 85 ? 'healthy' : 'warning'}
+          />
+          <MetricCard
+            title="Efficiency"
+            value={`${t.efficiency}%`}
+            subtext="Thermal-to-Work"
+            icon={Gauge}
+            status={t.efficiency > 28 ? 'healthy' : 'warning'}
+          />
+          <MetricCard
+            title="Vibration"
+            value={`${h.crankshaft}%`}
+            subtext={`${t.vibration_rms} mm/s`}
+            icon={Activity}
+            status={h.crankshaft >= 85 ? 'healthy' : h.crankshaft >= 60 ? 'warning' : 'critical'}
+          />
+          <MetricCard
+            title="Lubrication"
+            value={`${h.lubrication}%`}
+            subtext={`${t.oil_pressure} bar`}
+            icon={Droplets}
+            status={h.lubrication >= 85 ? 'healthy' : h.lubrication >= 60 ? 'warning' : 'critical'}
+          />
+          <MetricCard
+            title="Thermal"
+            value={`${h.cooling}%`}
+            subtext={`CHT ${t.cht_avg}°C`}
+            icon={Thermometer}
+            status={h.cooling >= 85 ? 'healthy' : h.cooling >= 60 ? 'warning' : 'critical'}
+          />
+        </div>
+      )}
+
+      {/* Widget 2: Engine Health + Interactive 3D Digital Twin Preview */}
+      {isVisible('health-overview') && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <div className="lg:col-span-4 vitrion-card p-5 flex flex-col items-center justify-between">
+            <HealthRing
+              score={h.overall}
+              size={156}
+              label="SYNCHRONIZED HEALTH"
+              sublabel={`${h.status} · ${h.confidence}% Sensor Confidence`}
+            />
+            <div className="mt-4 w-full grid grid-cols-2 gap-2.5 text-center text-xs font-mono border-t border-[#DCE5E3] pt-3">
+              <div className="p-2 rounded-lg bg-[#F4F7F6] border border-[#DCE5E3]">
+                <span className="text-[10px] text-[#536B73] block uppercase">Bench Hours</span>
+                <strong className="text-[#142F36]">{t.engine_hours} hrs</strong>
+              </div>
+              <div className="p-2 rounded-lg bg-[#F4F7F6] border border-[#DCE5E3]">
+                <span className="text-[10px] text-[#536B73] block uppercase">Fuel Reserve</span>
+                <strong className="text-[#0F766E]">{t.fuel_level} L</strong>
+              </div>
+            </div>
+          </div>
+
+          <div className="lg:col-span-8 vitrion-card p-4 space-y-3">
+            <div className="flex items-center justify-between">
+              <h2 className="font-display text-sm font-bold text-[#142F36]">
+                Synchronized 3D Digital Twin Preview
+              </h2>
+              <Link href="/digital-twin" className="text-xs font-mono font-semibold text-[#0F766E] hover:underline">
+                Open Full 3D Studio →
+              </Link>
+            </div>
+            <DigitalTwinEngine health={h} telemetry={t} compact />
+          </div>
+        </div>
+      )}
+
+      {/* Widget 3: Subsystem Matrix */}
+      {isVisible('subsystems') && (
+        <div className="vitrion-card p-5 space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="font-display text-sm font-bold text-[#142F36]">
+              Subsystem Health Breakdown
+            </h2>
+            <Link href="/health" className="text-xs font-mono font-semibold text-[#0F766E] hover:underline">
+              Explore All Subsystems →
+            </Link>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs font-mono">
             {[
               { name: 'Combustion Chamber', score: h.combustion, val: `${t.egt_avg}°C EGT` },
               { name: 'Lubrication Line', score: h.lubrication, val: `${t.oil_pressure} bar` },
-              { name: 'Cooling Radiator', score: h.cooling, val: `${t.cht_avg}°C CHT` },
+              { name: 'Thermal Cooling', score: h.cooling, val: `${t.cht_avg}°C CHT` },
               { name: 'Fuel Injection', score: h.fuel_system, val: `${t.fuel_flow} L/h` },
-              { name: 'Crankshaft Assembly', score: h.crankshaft, val: `${t.vibration_rms} mm/s` },
-              { name: 'Turbo & Exhaust', score: h.exhaust, val: `${t.egt_1}°C` },
-              { name: 'Electrical & FADEC', score: h.electrical, val: `${t.battery_voltage} V` },
+              { name: 'Crankshaft', score: h.crankshaft, val: `${t.vibration_rms} mm/s` },
+              { name: 'Turbo & Exhaust', score: h.exhaust, val: `${t.manifold_pressure} hPa` },
+              { name: 'Electrical Bus', score: h.electrical, val: `${t.battery_voltage} V` },
               { name: 'Sensors / CAN', score: h.sensors, val: `${sensor.overallSensorConfidence}% Conf` },
             ].map((sub) => {
-              const color =
+              const badge =
                 sub.score >= 90
-                  ? 'text-emerald-400 border-emerald-500/30 bg-emerald-500/10'
+                  ? 'bg-[#DDF5EC] text-[#0F766E]'
                   : sub.score >= 75
-                  ? 'text-amber-400 border-amber-500/30 bg-amber-500/10'
-                  : 'text-rose-400 border-rose-500/30 bg-rose-500/10';
-
+                  ? 'bg-[#FEF3C7] text-[#9A5B0B]'
+                  : 'bg-[#FEE2E2] text-[#B4232E]';
               return (
-                <div key={sub.name} className="bg-slate-900/80 border border-slate-800 p-3 rounded-lg space-y-1">
-                  <div className="text-[10px] text-slate-400 truncate">{sub.name}</div>
-                  <div className="flex items-baseline justify-between">
-                    <span className="font-bold text-white text-xs">{sub.val}</span>
-                    <span className={`px-1.5 py-0.2 rounded text-[10px] font-bold border ${color}`}>
+                <div key={sub.name} className="p-3 rounded-xl bg-[#F4F7F6] border border-[#DCE5E3] space-y-1">
+                  <div className="text-[10px] text-[#536B73] truncate">{sub.name}</div>
+                  <div className="flex items-baseline justify-between gap-2">
+                    <span className="font-bold text-[#142F36]">{sub.val}</span>
+                    <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${badge}`}>
                       {sub.score}%
                     </span>
                   </div>
@@ -284,20 +356,164 @@ export default function ExecutiveDashboardPage() {
             })}
           </div>
         </div>
+      )}
+
+      {/* Widget 4: Live Telemetry Charts */}
+      {isVisible('telemetry-charts') && (
+        <div className="space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="font-display text-sm font-bold text-[#142F36]">
+              Live Synthetic Telemetry Channels
+            </h2>
+            <Link href="/telemetry" className="text-xs font-mono font-semibold text-[#0F766E] hover:underline">
+              Open 26-Channel Pulse Intelligence →
+            </Link>
+          </div>
+          <TelemetryCharts history={state.telemetryHistory} />
+        </div>
+      )}
+
+      {/* Widget 5 & 6: AI Insight Summary + Research Scenario & Notes */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        {isVisible('ai-insights') && (
+          <div className="vitrion-card p-5 space-y-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Sparkles className="w-4 h-4 text-[#5B46C4]" />
+                <h2 className="font-display text-sm font-bold text-[#142F36]">
+                  VITRION Neural & Anomaly Summary
+                </h2>
+              </div>
+              <Link href="/neural" className="text-xs font-mono font-semibold text-[#5B46C4] hover:underline">
+                Ask VITRION Neural →
+              </Link>
+            </div>
+            <p className="text-xs text-[#536B73] leading-relaxed bg-[#F4F7F6] p-3.5 rounded-xl border border-[#DCE5E3]">
+              {a.explanation}
+            </p>
+            <div className="grid grid-cols-2 gap-3 text-xs font-mono">
+              <div className="p-3 rounded-lg bg-[#EDE9FE]/50 border border-[#7865DB]/25">
+                <span className="text-[10px] text-[#5B46C4] block">PERSISTENCE FILTER</span>
+                <strong className="text-[#142F36]">N = 3 frames · {a.persistenceDurationSec}s</strong>
+              </div>
+              <div className="p-3 rounded-lg bg-[#DDF5EC]/70 border border-[#0D9488]/25">
+                <span className="text-[10px] text-[#0F766E] block">MODEL VERSION</span>
+                <strong className="text-[#142F36]">{t.model_version}</strong>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {isVisible('research-notes') && (
+          <div className="vitrion-card p-5 space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="font-display text-sm font-bold text-[#142F36]">
+                Bench Scenario Selector & Research Notes
+              </h2>
+              <span className="text-[10px] font-mono text-[#536B73]">Auto-saved locally</span>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 text-xs font-mono">
+              <label className="space-y-1">
+                <span className="text-[10px] text-[#536B73]">FLIGHT / LOAD PROFILE</span>
+                <select
+                  value={state.flightState}
+                  onChange={(e) => setFlightState(e.target.value as FlightState)}
+                  className="w-full px-2.5 py-1.5 rounded-lg bg-[#F4F7F6] border border-[#DCE5E3] text-[#142F36]"
+                >
+                  {['IDLE', 'TAXI', 'TAKEOFF', 'CLIMB', 'CRUISE', 'HIGH_LOAD', 'DESCENT'].map((fs) => (
+                    <option key={fs} value={fs}>{fs}</option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="space-y-1">
+                <span className="text-[10px] text-[#536B73]">SYNTHETIC SCENARIO</span>
+                <select
+                  value={state.activeFault.type}
+                  onChange={(e) => {
+                    const val = e.target.value as ActiveFaultType;
+                    if (val === 'NONE') clearFault();
+                    else injectFault(val, `Console scenario: ${val}`, 0.85, 25);
+                  }}
+                  className="w-full px-2.5 py-1.5 rounded-lg bg-[#F4F7F6] border border-[#DCE5E3] text-[#142F36]"
+                >
+                  <option value="NONE">Nominal Baseline</option>
+                  <option value="GRADUAL_INJECTOR_DEGRADATION">Cyl 3 Injector Degradation</option>
+                  <option value="OVERHEATING">Thermal Overheating</option>
+                  <option value="LUBRICATION_ISSUE">Lubrication Pressure Drop</option>
+                  <option value="ABNORMAL_VIBRATION">Abnormal Vibration</option>
+                  <option value="SENSOR_DRIFT">Thermocouple Drift</option>
+                </select>
+              </label>
+            </div>
+
+            <textarea
+              rows={3}
+              value={state.researchNotes}
+              onChange={(e) => setResearchNotes(e.target.value)}
+              placeholder="Record research observations for exported reports..."
+              className="w-full px-3 py-2 rounded-lg bg-[#F4F7F6] border border-[#DCE5E3] text-xs text-[#142F36] focus:outline-none focus:border-[#0D9488]"
+            />
+          </div>
+        )}
       </div>
 
-      {/* Real-time Streaming Charts */}
-      <div className="space-y-3">
-        <div className="flex items-center justify-between">
-          <h3 className="text-xs font-mono font-bold text-slate-300 uppercase">
-            LIVE ENGINE TELEMETRY CHANNELS (STREAMING AT 1 HZ)
-          </h3>
-          <span className="text-[11px] font-mono text-slate-500">
-            Buffer: {state.telemetryHistory.length} frames
-          </span>
+      {/* Widget 7: Recent Events, Saved Sessions & Reports */}
+      {isVisible('events-reports') && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+          <div className="vitrion-card p-5 space-y-3">
+            <div className="flex items-center justify-between">
+              <h2 className="font-display text-sm font-bold text-[#142F36]">
+                Recent Simulation Events
+              </h2>
+              <Link href="/alerts" className="text-xs font-mono font-semibold text-[#0F766E] hover:underline">
+                Alerts Center →
+              </Link>
+            </div>
+            <div className="space-y-2">
+              {state.alerts.slice(0, 4).map((al) => (
+                <div key={al.id} className="p-2.5 rounded-lg bg-[#F4F7F6] border border-[#DCE5E3] text-xs flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="font-medium text-[#142F36] truncate">{al.description}</div>
+                    <div className="text-[10px] font-mono text-[#536B73]">{al.subsystem} · {al.timestamp.slice(11, 19)} UTC</div>
+                  </div>
+                  <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-white border border-[#DCE5E3] text-[#142F36]">
+                    {al.severity}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="vitrion-card p-5 space-y-3">
+            <div className="flex items-center justify-between">
+              <h2 className="font-display text-sm font-bold text-[#142F36]">
+                Recorded Sessions & Exportable Reports
+              </h2>
+              <Link href="/reports" className="text-xs font-mono font-semibold text-[#0F766E] hover:underline flex items-center gap-1">
+                <FileText className="w-3.5 h-3.5" />
+                <span>Generate Report →</span>
+              </Link>
+            </div>
+            <div className="space-y-2">
+              {state.savedSessions.slice(0, 3).map((ses) => (
+                <div key={ses.id} className="p-2.5 rounded-lg bg-[#F4F7F6] border border-[#DCE5E3] text-xs flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="font-medium text-[#142F36] truncate">{ses.name}</div>
+                    <div className="text-[10px] font-mono text-[#536B73]">
+                      Seed {ses.seed} · Health {ses.summary.avgHealth}% · Max EGT {ses.summary.maxEgt}°C
+                    </div>
+                  </div>
+                  <Link href="/historical-trends" className="text-[11px] font-mono text-[#0F766E] hover:underline shrink-0">
+                    Compare
+                  </Link>
+                </div>
+              ))}
+            </div>
+          </div>
         </div>
-        <TelemetryCharts history={state.telemetryHistory} />
-      </div>
+      )}
     </div>
   );
 }
