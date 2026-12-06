@@ -7,10 +7,9 @@ export async function GET() {
     telemetry: state.currentTelemetry,
     sensor_quality: state.sensorReport,
     can_frames: state.canMessages,
-    timestamp: new Date().toISOString(),
-    modelVersion: 'v2.4-hybrid-phm',
+    timestamp: state.currentTelemetry.timestamp,
+    modelVersion: 'v3.0-vitrion-greybox',
     datasetVersion: 'v2.4-synthetic-multiphysics',
-    limitations: 'Demonstration Mode: Synthetic aero-piston telemetry. Research and evaluation only.',
+    limitations: 'Synthetic test-bench telemetry stream. Research and educational demonstration only.',
   });
 }
-

@@ -1,320 +1,313 @@
 'use client';
 
-import React, { useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useAppState } from '@/lib/useAppState';
-import { FileText, Download, Printer, ShieldCheck, AlertOctagon, CheckCircle2, Activity, Gauge, Flame, Wrench } from 'lucide-react';
+import { setResearchNotes } from '@/lib/store';
+import { TelemetryCharts } from '@/components/charts/TelemetryCharts';
+import { VitrionLogo } from '@/components/ui/VitrionLogo';
+import {
+  FileText,
+  Printer,
+  Download,
+  FileCode2,
+  ShieldAlert,
+  FileSpreadsheet,
+} from 'lucide-react';
 
-export default function ReportsPage() {
+export default function ResearchReportGeneratorPage() {
   const state = useAppState();
+  const [generatedAt, setGeneratedAt] = useState('2026-09-20 08:00:00 UTC');
+  const [includeCharts, setIncludeCharts] = useState(true);
+  const [includeResiduals, setIncludeResiduals] = useState(true);
+
+  useEffect(() => {
+    const raf = requestAnimationFrame(() => {
+      setGeneratedAt(new Date().toUTCString());
+    });
+    return () => cancelAnimationFrame(raf);
+  }, []);
+
   const t = state.currentTelemetry;
   const h = state.health;
   const a = state.anomalies;
   const r = state.rul;
-  const sq = state.sensorReport;
-  const pm = state.physicsOutput;
-  const mission = state.missionAssessment;
-  const reportRef = useRef<HTMLDivElement>(null);
+  const sensor = state.sensorReport;
 
-  const handlePrint = () => {
-    if (typeof window !== 'undefined') {
-      window.print();
-    }
-  };
+  const complianceRows = [
+    { label: 'Crankshaft Speed', val: `${t.rpm} RPM`, limit: '≤ 5800 RPM', ok: t.rpm <= 5800 },
+    { label: 'Average CHT', val: `${t.cht_avg} °C`, limit: '≤ 150 °C', ok: t.cht_avg <= 150 },
+    { label: 'Peak Cylinder EGT', val: `${Math.max(t.egt_1, t.egt_2, t.egt_3, t.egt_4)} °C`, limit: '≤ 880 °C', ok: Math.max(t.egt_1, t.egt_2, t.egt_3, t.egt_4) <= 880 },
+    { label: 'Oil Pressure', val: `${t.oil_pressure} bar`, limit: '≥ 2.0 bar (running)', ok: t.rpm < 1200 || t.oil_pressure >= 2.0 },
+    { label: 'Vibration RMS', val: `${t.vibration_rms} mm/s`, limit: '≤ 4.5 mm/s', ok: t.vibration_rms <= 4.5 },
+    { label: 'Fuel Flow Rate', val: `${t.fuel_flow} L/h`, limit: '≤ 34.0 L/h', ok: t.fuel_flow <= 34.0 },
+  ];
 
-  const handleExportCsv = () => {
-    const headers = 'report_id,engine_id,uav_id,sensor_quality,health_index,rul_hours,rul_ci_lower,rul_ci_upper,anomaly_score,mission_status,cht_avg,egt_avg,oil_pressure,vibration_rms,fuel_flow\n';
-    const row = `REP-${Date.now()},${state.engineId},${state.uavId},${sq.overallSensorConfidence},${h.overall},${r.estimatedHours},${r.confidenceInterval[0]},${r.confidenceInterval[1]},${a.score},${mission.recommendation},${t.cht_avg},${t.egt_avg},${t.oil_pressure},${t.vibration_rms},${t.fuel_flow}\n`;
-    const blob = new Blob([headers + row], { type: 'text/csv' });
+  const triggerDownload = (content: string, filename: string, mime: string) => {
+    const blob = new Blob([content], { type: mime });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `mission_health_report_${state.missionId}.csv`;
+    link.download = filename;
     link.click();
     URL.revokeObjectURL(url);
   };
 
-  // Check channel limits
-  const isEgtExceeded = t.egt_avg > 880 || Math.max(t.egt_1, t.egt_2, t.egt_3, t.egt_4) > 895;
-  const isChtExceeded = t.cht_avg > 150;
-  const isOilLow = t.oil_pressure < 2.0;
-  const isVibExceeded = t.vibration_rms > 4.5;
+  const exportCsv = () => {
+    const lines = [
+      'Section,Metric,Value,Notes',
+      `Identity,Project,VITRION AI (VITRION 3.0),Research Demonstrator`,
+      `Identity,Unit,${state.engineId},${state.uavId}`,
+      `Source,Type,${t.source_type},${t.dataset_version}`,
+      `Health,Composite Score,${h.overall}%,Status: ${h.status}`,
+      `Sensor Quality,Overall Confidence,${sensor.overallSensorConfidence}%,Valid ${sensor.validChannelCount}/16`,
+      `Anomaly,Hybrid Score,${a.score},${a.classification}`,
+      `Prognostics,Estimated RUL,${r.estimatedHours} hrs,Interval [${r.confidenceInterval[0]} - ${r.confidenceInterval[1]}]`,
+      ...complianceRows.map((c) => `Compliance,${c.label},${c.val},${c.ok ? 'WITHIN BENCH LIMIT' : 'EXCEEDS LIMIT'}`),
+      `Disclaimer,Research Notice,Synthetic Data Only,Not certified avionics or operational clearance`,
+    ];
+    triggerDownload(lines.join('\n'), `vitrion-report-${state.engineId}.csv`, 'text/csv;charset=utf-8;');
+  };
+
+  const exportJson = () => {
+    const payload = {
+      project: 'VITRION AI — VITRION 3.0',
+      tagline: 'Beyond Monitoring. Into Intelligence.',
+      generatedAt,
+      session: { engineId: state.engineId, benchId: state.uavId, missionId: state.missionId, flightState: state.flightState },
+      dataSource: { sourceType: t.source_type, datasetVersion: t.dataset_version, modelVersion: t.model_version },
+      telemetrySnapshot: t,
+      health: h,
+      sensorQuality: sensor,
+      anomalies: a,
+      faults: state.faults,
+      rul: r,
+      residuals: includeResiduals ? state.physicsOutput.residuals : undefined,
+      userNotes: state.researchNotes,
+      disclaimer:
+        'MANDATORY RESEARCH DISCLAIMER: VITRION AI uses synthetic telemetry and civilian test-bench demonstrations. Not certified avionics or an operational safety decision system.',
+    };
+    triggerDownload(JSON.stringify(payload, null, 2), `vitrion-report-${state.engineId}.json`, 'application/json');
+  };
+
+  const exportHtml = () => {
+    const html = `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>VITRION AI Research Report — ${state.engineId}</title>
+<style>
+  body { font-family: system-ui, -apple-system, sans-serif; color: #142F36; background: #F4F7F6; padding: 32px; max-width: 960px; margin: 0 auto; }
+  .card { background: #FFFFFF; border: 1px solid #DCE5E3; border-radius: 12px; padding: 20px; margin-bottom: 18px; }
+  h1, h2 { margin-top: 0; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { border-bottom: 1px solid #DCE5E3; padding: 8px; text-align: left; }
+  .warn { background: #FEF3C7; border-color: #E9A23B; color: #9A5B0B; padding: 14px; border-radius: 10px; font-size: 13px; }
+</style>
+</head>
+<body>
+  <div class="card">
+    <h1>VITRION AI · VITRION 3.0 Research Report</h1>
+    <p><strong>Generated:</strong> ${generatedAt} · <strong>Unit:</strong> ${state.engineId} · <strong>Data Source:</strong> ${t.source_type} (${t.dataset_version})</p>
+  </div>
+  <div class="warn card">
+    <strong>RESEARCH DEMONSTRATOR DISCLAIMER:</strong> This report was generated from synthetic test-bench telemetry. It is not certified avionics, flight control, or an operational maintenance release.
+  </div>
+  <div class="card">
+    <h2>Summary Metrics</h2>
+    <p>Health: <strong>${h.overall}% (${h.status})</strong> · Anomaly: <strong>${a.score} (${a.classification})</strong> · Sensor Confidence: <strong>${sensor.overallSensorConfidence}%</strong> · RUL: <strong>${r.estimatedHours} hrs [${r.confidenceInterval[0]}–${r.confidenceInterval[1]} hrs]</strong></p>
+  </div>
+  <div class="card">
+    <h2>Envelope Checks</h2>
+    <table>
+      <thead><tr><th>Parameter</th><th>Observed</th><th>Benchmark Limit</th><th>Status</th></tr></thead>
+      <tbody>
+        ${complianceRows.map((c) => `<tr><td>${c.label}</td><td>${c.val}</td><td>${c.limit}</td><td>${c.ok ? 'PASS' : 'EXCEEDED'}</td></tr>`).join('')}
+      </tbody>
+    </table>
+  </div>
+  <div class="card">
+    <h2>User Research Notes</h2>
+    <p>${state.researchNotes.replace(/</g, '&lt;')}</p>
+  </div>
+</body>
+</html>`;
+    triggerDownload(html, `vitrion-report-${state.engineId}.html`, 'text/html;charset=utf-8;');
+  };
 
   return (
     <div className="space-y-6">
-      {/* Header Actions */}
-      <div className="p-4 rounded-xl bg-[#0c1220] border border-slate-800 flex flex-wrap items-center justify-between gap-4 print:hidden">
-        <div>
-          <h1 className="text-lg font-bold text-white tracking-wide flex items-center gap-2">
-            <FileText className="w-5 h-5 text-cyan-400" />
-            <span>MISSION PROPULSION HEALTH REPORT GENERATOR</span>
-          </h1>
-          <p className="text-xs text-slate-400 mt-1">
-            Standardized post-sortie engineering debrief document with sensor validation, physics residuals, and predictive maintenance schedules.
-          </p>
+      {/* Actions Bar */}
+      <div className="no-print vitrion-card p-5 flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-3.5">
+          <div className="p-2.5 rounded-xl bg-[#DDF5EC] border border-[#0D9488]/25 text-[#0F766E]">
+            <FileText className="w-6 h-6" />
+          </div>
+          <div>
+            <h1 className="font-display text-xl font-bold text-[#142F36]">
+              AI Research Report Generator
+            </h1>
+            <p className="text-xs text-[#536B73]">
+              Academic-grade synthetic session report exportable to PDF, CSV, JSON, and Printable HTML.
+            </p>
+          </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 text-xs font-mono">
           <button
-            onClick={handlePrint}
-            className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-mono font-bold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition"
+            type="button"
+            onClick={() => window.print()}
+            className="px-3 py-2 rounded-lg bg-[#0D9488] hover:bg-[#0F766E] text-white font-semibold flex items-center gap-1.5"
           >
-            <Printer className="w-4 h-4 text-cyan-400" />
-            <span>Print / PDF Export</span>
+            <Printer className="w-3.5 h-3.5" />
+            <span>PDF / Print</span>
           </button>
           <button
-            onClick={handleExportCsv}
-            className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-mono font-bold bg-cyan-600 hover:bg-cyan-500 text-white shadow-md transition"
+            type="button"
+            onClick={exportCsv}
+            className="px-3 py-2 rounded-lg bg-white border border-[#DCE5E3] hover:border-[#0D9488] text-[#142F36] font-semibold flex items-center gap-1.5"
           >
-            <Download className="w-4 h-4" />
-            <span>Export CSV</span>
+            <FileSpreadsheet className="w-3.5 h-3.5 text-[#0D9488]" />
+            <span>CSV</span>
+          </button>
+          <button
+            type="button"
+            onClick={exportJson}
+            className="px-3 py-2 rounded-lg bg-white border border-[#DCE5E3] hover:border-[#7865DB] text-[#142F36] font-semibold flex items-center gap-1.5"
+          >
+            <Download className="w-3.5 h-3.5 text-[#5B46C4]" />
+            <span>JSON</span>
+          </button>
+          <button
+            type="button"
+            onClick={exportHtml}
+            className="px-3 py-2 rounded-lg bg-[#142F36] text-white font-semibold flex items-center gap-1.5"
+          >
+            <FileCode2 className="w-3.5 h-3.5" />
+            <span>HTML</span>
           </button>
         </div>
       </div>
 
-      {/* Printable Report Document Sheet */}
-      <div
-        ref={reportRef}
-        className="aerospace-panel p-8 space-y-8 bg-[#0b101d] text-slate-200 border border-slate-700 rounded-xl print:bg-white print:text-black print:border-none print:shadow-none"
-      >
-        {/* Document Header */}
-        <div className="border-b border-slate-800 pb-6 flex flex-wrap items-start justify-between gap-4">
+      {/* Section Toggles */}
+      <div className="no-print vitrion-card p-4 flex flex-wrap items-center gap-6 text-xs">
+        <label className="flex items-center gap-2 cursor-pointer">
+          <input type="checkbox" checked={includeCharts} onChange={(e) => setIncludeCharts(e.target.checked)} className="accent-[#0D9488]" />
+          <span>Include Telemetry Trend Charts</span>
+        </label>
+        <label className="flex items-center gap-2 cursor-pointer">
+          <input type="checkbox" checked={includeResiduals} onChange={(e) => setIncludeResiduals(e.target.checked)} className="accent-[#0D9488]" />
+          <span>Include Grey-Box Physics Residuals</span>
+        </label>
+      </div>
+
+      {/* Printable Report Sheet */}
+      <div className="vitrion-card p-6 sm:p-8 space-y-6 bg-white">
+        <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[#DCE5E3] pb-5">
+          <div className="flex items-center gap-3">
+            <VitrionLogo size={42} />
+            <div>
+              <div className="font-display text-2xl font-bold text-[#142F36]">VITRION AI</div>
+              <div className="text-xs font-mono text-[#536B73]">
+                VITRION 3.0 · Beyond Monitoring. Into Intelligence.
+              </div>
+            </div>
+          </div>
+          <div className="text-right text-xs font-mono text-[#536B73] space-y-0.5">
+            <div><strong className="text-[#142F36]">Unit:</strong> {state.engineId} ({state.uavId})</div>
+            <div><strong className="text-[#142F36]">Source:</strong> {t.source_type} ({t.dataset_version})</div>
+            <div><strong className="text-[#142F36]">Generated:</strong> {generatedAt}</div>
+          </div>
+        </div>
+
+        {/* Mandatory Disclaimer */}
+        <div className="p-4 rounded-xl bg-[#FEF3C7]/70 border border-[#E9A23B]/50 text-xs text-[#9A5B0B] flex items-start gap-2.5">
+          <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
           <div>
-            <div className="text-xs font-mono font-bold text-cyan-400 print:text-blue-700 uppercase tracking-widest">
-              AEGIS-TWIN PROPULSION PHM RESEARCH DEMONSTRATOR
-            </div>
-            <h2 className="text-2xl font-black text-white print:text-black tracking-tight mt-1">
-              POST-SORTIE ENGINE HEALTH &amp; DIAGNOSTIC REPORT
-            </h2>
-            <div className="text-xs font-mono text-slate-400 print:text-gray-600 mt-1">
-              REPORT ID: <strong className="text-slate-200 print:text-black">REP-2026-09-SYNTH-01</strong> | GENERATED: {new Date().toUTCString()}
-            </div>
-          </div>
-
-          <div className="text-right text-xs font-mono space-y-1">
-            <div>TARGET ENGINE: <strong className="text-cyan-300 print:text-black">{state.engineId}</strong></div>
-            <div>AIRFRAME UAV: <strong className="text-white print:text-black">{state.uavId}</strong></div>
-            <div>SORTIE MISSION: <strong className="text-white print:text-black">{state.missionId}</strong></div>
-            <div>SUITABILITY: <span className={`font-bold ${mission.recommendation === 'GO' ? 'text-emerald-400' : mission.recommendation === 'CONDITIONAL_GO' ? 'text-amber-400' : 'text-red-400'}`}>{mission.recommendation}</span></div>
+            <strong>RESEARCH DEMONSTRATOR DISCLAIMER:</strong> All metrics, charts, and forecasts in this report are computed from synthetic test-bench telemetry ({t.model_version}). Not certified avionics, flight control, or an operational safety decision.
           </div>
         </div>
 
-        {/* Research & Data Disclaimer Notice */}
-        <div className="p-3 rounded-lg bg-cyan-950/30 border border-cyan-800/40 text-[11px] font-mono text-cyan-300 print:bg-gray-100 print:text-gray-800 print:border-gray-300">
-          <strong>DEMONSTRATION RECORD NOTICE:</strong> All telemetry frames in this debrief originate from the AEGIS-TWIN synthetic physics-guided simulator. Algorithms run in Demonstration Mode. Intended strictly for research, benchmarking, and engineering evaluation.
-        </div>
-
-        {/* Executive Summary KPI Grid */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs font-mono">
-          <div className="bg-slate-900/80 print:bg-gray-100 p-3 rounded-lg border border-slate-800 print:border-gray-300">
-            <span className="text-slate-400 print:text-gray-600 block text-[10px] uppercase">Composite Engine Health</span>
-            <span className={`text-2xl font-bold ${h.overall >= 80 ? 'text-emerald-400' : h.overall >= 60 ? 'text-amber-400' : 'text-red-400'} print:text-black`}>
-              {h.overall}%
-            </span>
-            <span className="text-[10px] text-slate-500 block">Status: {h.status}</span>
+        {/* Summary Grid */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs font-mono">
+          <div className="p-3.5 rounded-xl bg-[#F4F7F6] border border-[#DCE5E3]">
+            <div className="text-[10px] text-[#536B73]">ENGINE HEALTH</div>
+            <div className="text-xl font-bold text-[#0F766E] mt-1">{h.overall}% ({h.status})</div>
           </div>
-
-          <div className="bg-slate-900/80 print:bg-gray-100 p-3 rounded-lg border border-slate-800 print:border-gray-300">
-            <span className="text-slate-400 print:text-gray-600 block text-[10px] uppercase">RUL Prediction (80% CI)</span>
-            <span className="text-2xl font-bold text-cyan-300 print:text-blue-700">{r.estimatedHours} hrs</span>
-            <span className="text-[10px] text-slate-500 block">Interval: [{r.confidenceInterval[0]}, {r.confidenceInterval[1]}] hrs</span>
+          <div className="p-3.5 rounded-xl bg-[#F4F7F6] border border-[#DCE5E3]">
+            <div className="text-[10px] text-[#536B73]">ANOMALY SCORE</div>
+            <div className="text-xl font-bold text-[#5B46C4] mt-1">{a.score} ({a.classification})</div>
           </div>
-
-          <div className="bg-slate-900/80 print:bg-gray-100 p-3 rounded-lg border border-slate-800 print:border-gray-300">
-            <span className="text-slate-400 print:text-gray-600 block text-[10px] uppercase">Sensor Signal Quality</span>
-            <span className={`text-2xl font-bold ${sq.overallSensorConfidence >= 90 ? 'text-emerald-400' : 'text-amber-400'} print:text-black`}>
-              {sq.overallSensorConfidence}%
-            </span>
-            <span className="text-[10px] text-slate-500 block">Valid: {sq.validChannelCount}/{sq.validChannelCount + sq.suspectChannelCount + sq.failedChannelCount} channels</span>
+          <div className="p-3.5 rounded-xl bg-[#F4F7F6] border border-[#DCE5E3]">
+            <div className="text-[10px] text-[#536B73]">SENSOR QUALITY</div>
+            <div className="text-xl font-bold text-[#142F36] mt-1">{sensor.overallSensorConfidence}%</div>
           </div>
-
-          <div className="bg-slate-900/80 print:bg-gray-100 p-3 rounded-lg border border-slate-800 print:border-gray-300">
-            <span className="text-slate-400 print:text-gray-600 block text-[10px] uppercase">Physics Model Validity</span>
-            <span className="text-sm font-bold text-slate-200 print:text-black block mt-1">
-              {pm.validityRegion.replace(/_/g, ' ')}
-            </span>
-            <span className="text-[10px] text-slate-500 block">Efficiency: {pm.expectedValues.efficiency}%</span>
+          <div className="p-3.5 rounded-xl bg-[#F4F7F6] border border-[#DCE5E3]">
+            <div className="text-[10px] text-[#536B73]">BENCHMARK RUL</div>
+            <div className="text-xl font-bold text-[#142F36] mt-1">{r.estimatedHours} hrs</div>
+            <div className="text-[10px] text-[#536B73]">80% CI [{r.confidenceInterval[0]}–{r.confidenceInterval[1]}h]</div>
           </div>
         </div>
 
-        {/* Operating Envelopes Table */}
+        {/* Dynamic Parameter Compliance */}
         <div className="space-y-2">
-          <h3 className="text-xs font-mono font-bold text-slate-300 print:text-black uppercase flex items-center gap-1.5">
-            <Activity className="w-3.5 h-3.5 text-cyan-400" />
-            <span>1. OBSERVED SORTIE OPERATIONAL ENVELOPES</span>
-          </h3>
-          <table className="w-full text-left text-xs font-mono border border-slate-800 print:border-gray-300">
-            <thead className="bg-slate-900 print:bg-gray-200 text-slate-400 print:text-gray-700">
+          <h2 className="font-display text-sm font-bold text-[#142F36]">
+            Recorded Parameter & Envelope Observations
+          </h2>
+          <table className="w-full text-left text-xs font-mono">
+            <thead className="bg-[#F4F7F6] text-[#536B73] border-b border-[#DCE5E3] text-[10px] uppercase">
               <tr>
-                <th className="p-2">Telemetry Channel</th>
-                <th className="p-2">Observed Value</th>
-                <th className="p-2">Expected (Physics)</th>
-                <th className="p-2">Permissible Limit</th>
-                <th className="p-2">Compliance Status</th>
+                <th className="py-2 px-3">Parameter</th>
+                <th className="py-2 px-3">Recorded Value</th>
+                <th className="py-2 px-3">Benchmark Threshold</th>
+                <th className="py-2 px-3 text-right">Evaluation</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-800 print:divide-gray-300">
-              <tr>
-                <td className="p-2">Engine Speed (RPM)</td>
-                <td className="p-2 font-bold">{t.rpm} RPM</td>
-                <td className="p-2">4650 RPM (Cruise)</td>
-                <td className="p-2">5800 RPM Max</td>
-                <td className="p-2 text-emerald-400 print:text-green-700 font-bold">IN LIMITS</td>
-              </tr>
-              <tr>
-                <td className="p-2">Exhaust Gas Temp - Avg (EGT)</td>
-                <td className="p-2 font-bold">{t.egt_avg} °C</td>
-                <td className="p-2">{pm.expectedValues.egt_avg} °C</td>
-                <td className="p-2">880 °C Continuous</td>
-                <td className={`p-2 font-bold ${isEgtExceeded ? 'text-red-400' : 'text-emerald-400 print:text-green-700'}`}>
-                  {isEgtExceeded ? 'EXCEEDED' : 'IN LIMITS'}
-                </td>
-              </tr>
-              <tr>
-                <td className="p-2">EGT Cyl 1 / Cyl 2 / Cyl 3 / Cyl 4</td>
-                <td className="p-2 font-bold text-[11px]">{t.egt_1} / {t.egt_2} / <span className={t.egt_3 > 850 ? 'text-amber-400' : ''}>{t.egt_3}</span> / {t.egt_4} °C</td>
-                <td className="p-2 text-[11px]">~{pm.expectedValues.egt_avg} °C</td>
-                <td className="p-2">Δ max 50 °C</td>
-                <td className={`p-2 font-bold ${Math.abs(t.egt_3 - ((t.egt_1 + t.egt_2 + t.egt_4) / 3)) > 40 ? 'text-amber-400' : 'text-emerald-400'}`}>
-                  {Math.abs(t.egt_3 - ((t.egt_1 + t.egt_2 + t.egt_4) / 3)) > 40 ? 'CYL 3 SPREAD' : 'BALANCED'}
-                </td>
-              </tr>
-              <tr>
-                <td className="p-2">Cylinder Head Temp - Avg (CHT)</td>
-                <td className="p-2 font-bold">{t.cht_avg} °C</td>
-                <td className="p-2">{pm.expectedValues.cht_avg} °C</td>
-                <td className="p-2">150 °C Max</td>
-                <td className={`p-2 font-bold ${isChtExceeded ? 'text-red-400' : 'text-emerald-400 print:text-green-700'}`}>
-                  {isChtExceeded ? 'EXCEEDED' : 'IN LIMITS'}
-                </td>
-              </tr>
-              <tr>
-                <td className="p-2">Lubrication Oil Pressure</td>
-                <td className="p-2 font-bold">{t.oil_pressure} bar</td>
-                <td className="p-2">{pm.expectedValues.oil_pressure} bar</td>
-                <td className="p-2">2.0 – 5.5 bar</td>
-                <td className={`p-2 font-bold ${isOilLow ? 'text-red-400' : 'text-emerald-400 print:text-green-700'}`}>
-                  {isOilLow ? 'LOW PRESSURE' : 'IN LIMITS'}
-                </td>
-              </tr>
-              <tr>
-                <td className="p-2">Crankshaft Vibration RMS</td>
-                <td className="p-2 font-bold">{t.vibration_rms} mm/s</td>
-                <td className="p-2">{pm.expectedValues.vibration_rms} mm/s</td>
-                <td className="p-2">4.5 mm/s Aerospace Limit</td>
-                <td className={`p-2 font-bold ${isVibExceeded ? 'text-red-400' : 'text-emerald-400 print:text-green-700'}`}>
-                  {isVibExceeded ? 'EXCEEDED' : 'IN LIMITS'}
-                </td>
-              </tr>
-              <tr>
-                <td className="p-2">Fuel Flow Rate</td>
-                <td className="p-2 font-bold">{t.fuel_flow} L/h</td>
-                <td className="p-2">{pm.expectedValues.fuel_flow} L/h</td>
-                <td className="p-2">Nominal Cruise: 24.5 L/h</td>
-                <td className="p-2 text-emerald-400 print:text-green-700 font-bold">NOMINAL</td>
-              </tr>
+            <tbody className="divide-y divide-[#DCE5E3]/70">
+              {complianceRows.map((row) => (
+                <tr key={row.label}>
+                  <td className="py-2 px-3 font-semibold text-[#142F36]">{row.label}</td>
+                  <td className="py-2 px-3">{row.val}</td>
+                  <td className="py-2 px-3 text-[#536B73]">{row.limit}</td>
+                  <td className={`py-2 px-3 text-right font-bold ${row.ok ? 'text-[#0F766E]' : 'text-[#B4232E]'}`}>
+                    {row.ok ? 'WITHIN LIMITS' : 'EXCEEDED'}
+                  </td>
+                </tr>
+              ))}
             </tbody>
           </table>
         </div>
 
-        {/* Physics Residuals & Grey-Box Discrepancies */}
-        <div className="space-y-2">
-          <h3 className="text-xs font-mono font-bold text-slate-300 print:text-black uppercase flex items-center gap-1.5">
-            <Gauge className="w-3.5 h-3.5 text-cyan-400" />
-            <span>2. FIRST-PRINCIPLES PHYSICS RESIDUALS (OBSERVED vs GREY-BOX BASELINE)</span>
-          </h3>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs font-mono">
-            {pm.residuals.slice(0, 4).map((res) => (
-              <div key={res.parameter} className="p-2.5 rounded bg-slate-900/60 border border-slate-800 print:bg-gray-100 print:border-gray-300">
-                <span className="text-[10px] text-slate-400 uppercase block">{res.parameter.replace('_', ' ')}</span>
-                <div className="text-sm font-bold text-white print:text-black mt-0.5">
-                  Δ {res.residual > 0 ? `+${res.residual}` : res.residual} {res.unit}
-                </div>
-                <div className="text-[10px] text-slate-400">
-                  Normalized: <span className={Math.abs(res.normalizedResidual) > 2 ? 'text-amber-400 font-bold' : 'text-slate-400'}>{res.normalizedResidual}σ</span>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {/* Diagnostic Findings & Sensor Validation */}
-        <div className="space-y-2">
-          <h3 className="text-xs font-mono font-bold text-slate-300 print:text-black uppercase flex items-center gap-1.5">
-            <Flame className="w-3.5 h-3.5 text-cyan-400" />
-            <span>3. PHM FAULT DIAGNOSTICS &amp; EVIDENCE REASONING</span>
-          </h3>
-          <div className="p-4 rounded-lg bg-slate-900/60 print:bg-gray-100 border border-slate-800 print:border-gray-300 text-xs space-y-3 font-mono">
-            <div className="flex justify-between items-center pb-2 border-b border-slate-800">
-              <div>
-                <strong>Anomaly Classification:</strong> {a.classification}
-              </div>
-              <div className="text-cyan-400 print:text-blue-700">
-                Anomaly Score: <strong>{(a.score * 100).toFixed(0)}%</strong> (Persistence: {a.persistenceDurationSec || 0}s)
-              </div>
-            </div>
-
-            {state.faults.length > 0 ? (
-              <div className="space-y-2">
-                <div className="font-bold text-slate-300 print:text-black">Identified Root Causes:</div>
-                {state.faults.map((f) => (
-                  <div key={f.id || f.faultName} className="p-2 rounded bg-slate-950/60 border border-slate-800 space-y-1">
-                    <div className="flex justify-between font-bold text-white print:text-black">
-                      <span>{f.faultName} ({f.affectedSubsystem})</span>
-                      <span className="text-amber-400">{Math.round(f.probability)}% Confidence</span>
-                    </div>
-                    {f.evidence && f.evidence.length > 0 && (
-                      <div className="text-[11px] text-slate-400">
-                        Evidence: {f.evidence.join('; ')}
-                      </div>
-                    )}
-                    {f.alternativeHypotheses && f.alternativeHypotheses.length > 0 && (
-                      <div className="text-[10px] text-cyan-400/80">
-                        Alternative: {f.alternativeHypotheses[0].faultName} ({Math.round(f.alternativeHypotheses[0].probability)}% likelihood)
-                      </div>
-                    )}
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <div className="text-emerald-400">
-                All engine subsystems operating within statistical baseline boundaries. No persistent fault modes detected.
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Maintenance Recommendations */}
-        <div className="space-y-2">
-          <h3 className="text-xs font-mono font-bold text-slate-300 print:text-black uppercase flex items-center gap-1.5">
-            <Wrench className="w-3.5 h-3.5 text-cyan-400" />
-            <span>4. PREDICTIVE MAINTENANCE DIRECTIVES</span>
-          </h3>
+        {includeCharts && state.telemetryHistory.length > 1 && (
           <div className="space-y-2">
-            {state.maintenanceAdvisories.slice(0, 3).map((adv) => (
-              <div key={adv.id} className="p-3 rounded-lg border border-slate-800 print:border-gray-300 text-xs font-mono">
-                <div className="font-bold text-white print:text-black flex justify-between">
-                  <span>{adv.issue}</span>
-                  <span className={adv.priority === 'CRITICAL' ? 'text-red-400' : 'text-amber-400'}>[{adv.priority} PRIORITY]</span>
-                </div>
-                <div className="text-slate-400 print:text-gray-600 mt-1">{adv.suggestedInspection}</div>
-                <div className="text-[10px] text-slate-500 mt-1">Subsystem: {adv.subsystem} | Urgency: &lt; {adv.estimatedUrgencyHours} hrs</div>
-              </div>
-            ))}
+            <h2 className="font-display text-sm font-bold text-[#142F36]">Selected Telemetry Charts</h2>
+            <TelemetryCharts history={state.telemetryHistory} maxPoints={40} />
           </div>
-        </div>
+        )}
 
-        {/* Research Disclaimer & Signoff */}
-        <div className="border-t border-slate-800 print:border-gray-300 pt-6 text-[10px] font-mono text-slate-500 print:text-gray-600 space-y-2">
-          <div>
-            <strong>MANDATORY RESEARCH DISCLAIMER:</strong> AEGIS-TWIN is an AI-enabled software demonstrator using simulated and synthetic aero-piston telemetry. It is engineered strictly for research, benchmarking, algorithmic exploration, and DRDO/iDEX-style technical evaluation. It is not a certified flight-control system and does not claim operational military deployment.
+        {includeResiduals && (
+          <div className="space-y-2">
+            <h2 className="font-display text-sm font-bold text-[#142F36]">
+              Uncertainty & Limitations Summary
+            </h2>
+            <p className="text-xs text-[#536B73] leading-relaxed">
+              Model validity: <strong>{state.physicsOutput.validityRegion}</strong> ({state.physicsOutput.modelConfidence}% model confidence). {r.statusDisclaimer}
+            </p>
           </div>
-          <div className="flex justify-between pt-4 text-slate-400 print:text-black">
-            <div>PROPULSION TELEMETRY EVALUATOR: Propulsion Systems Lead (Demo Environment)</div>
-            <div>STATION CLEARANCE: DEMO-RESEARCH-UNIT-01</div>
-          </div>
+        )}
+
+        {/* User Notes */}
+        <div className="space-y-1.5">
+          <label className="font-display text-sm font-bold text-[#142F36] block">
+            Researcher Notes
+          </label>
+          <textarea
+            rows={3}
+            value={state.researchNotes}
+            onChange={(e) => setResearchNotes(e.target.value)}
+            className="w-full px-3 py-2 rounded-lg bg-[#F4F7F6] border border-[#DCE5E3] text-xs text-[#142F36]"
+          />
         </div>
       </div>
     </div>
   );
 }
-

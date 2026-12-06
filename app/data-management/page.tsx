@@ -1,213 +1,289 @@
 'use client';
 
-import React, { useState } from 'react';
-import { Database, Upload, Download, Trash2, CheckCircle2, AlertTriangle, FileText, Check } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import Link from 'next/link';
+import { z } from 'zod';
+import { useAppState } from '@/lib/useAppState';
+import { addUploadedDataset } from '@/lib/store';
+import { EngineTelemetry } from '@/lib/types';
+import { Database, Upload, Download, CheckCircle2, AlertTriangle, ArrowRight } from 'lucide-react';
 
-const REQUIRED_COLUMNS = [
-  'timestamp',
-  'engine_id',
-  'mission_id',
-  'rpm',
-  'cht',
-  'egt',
-  'oil_pressure',
-  'oil_temperature',
-  'fuel_flow',
-  'vibration',
-  'battery_voltage',
-  'alternator_current',
-  'injection_timing',
-  'throttle',
-  'altitude',
-  'ambient_temperature',
-  'ambient_pressure',
-  'engine_load',
-];
+const CsvRowSchema = z.object({
+  timestamp: z.string().min(1),
+  rpm: z.coerce.number().min(0).max(7000),
+  oil_pressure: z.coerce.number().min(0).max(12),
+  oil_temperature: z.coerce.number().min(-50).max(200),
+  fuel_flow: z.coerce.number().min(0).max(100),
+  battery_voltage: z.coerce.number().min(0).max(40),
+});
+
+interface CatalogItem {
+  name: string;
+  sizeBytes: number;
+  rowCount: number;
+  columns: string[];
+  url: string;
+}
 
 export default function DataManagementPage() {
-  const [uploadStatus, setUploadStatus] = useState<string | null>(null);
-  const [validationErrors, setValidationErrors] = useState<string[]>([]);
-  const [parsedRows, setParsedRows] = useState<Record<string, string>[]>([]);
-  const [importedCount, setImportedCount] = useState(1450);
+  const state = useAppState();
+  const [catalog, setCatalog] = useState<CatalogItem[]>([]);
+  const [totalRows, setTotalRows] = useState(0);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [uploadSuccess, setUploadSuccess] = useState<string | null>(null);
+  const [previewRows, setPreviewRows] = useState<Record<string, string>[]>([]);
+
+  useEffect(() => {
+    fetch('/api/datasets')
+      .then((r) => (r.ok ? r.json() : Promise.reject()))
+      .then((json) => {
+        setCatalog(json.datasets ?? []);
+        setTotalRows(json.totalRows ?? 0);
+      })
+      .catch(() => {
+        setCatalog([]);
+      });
+  }, []);
 
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    setUploadError(null);
+    setUploadSuccess(null);
     const file = e.target.files?.[0];
     if (!file) return;
 
     const reader = new FileReader();
-    reader.onload = (event) => {
-      const text = event.target?.result as string;
-      const lines = text.split('\n').filter((l) => l.trim().length > 0);
-      if (lines.length < 2) {
-        setValidationErrors(['File appears empty or does not contain a header line.']);
-        setUploadStatus('FAILED');
-        return;
-      }
-
-      const headers = lines[0].split(',').map((h) => h.trim().toLowerCase());
-      const missing = REQUIRED_COLUMNS.filter((rc) => !headers.includes(rc));
-
-      if (missing.length > 0) {
-        setValidationErrors([
-          `Schema Validation Failed: Missing ${missing.length} mandatory column(s): ${missing.join(', ')}`,
-        ]);
-        setUploadStatus('FAILED');
-        setParsedRows([]);
-      } else {
-        setValidationErrors([]);
-        setUploadStatus('SUCCESS');
-
-        // Parse preview of first 5 rows
-        const rows: Record<string, string>[] = [];
-        for (let i = 1; i < Math.min(lines.length, 6); i++) {
-          const values = lines[i].split(',').map((v) => v.trim());
-          const rowObj: Record<string, string> = {};
-          headers.forEach((h, idx) => {
-            rowObj[h] = values[idx] || '';
-          });
-          rows.push(rowObj);
+    reader.onload = () => {
+      try {
+        const text = String(reader.result ?? '');
+        const lines = text.trim().split(/\r?\n/);
+        if (lines.length < 2) {
+          setUploadError('CSV must include a header row and at least 1 data row.');
+          return;
         }
-        setParsedRows(rows);
-        setImportedCount((prev) => prev + (lines.length - 1));
+        const headers = lines[0].split(',').map((h) => h.trim());
+        const requiredBase = ['timestamp', 'rpm', 'oil_pressure', 'fuel_flow'];
+        const missing = requiredBase.filter((req) => !headers.includes(req));
+        if (missing.length > 0) {
+          setUploadError(`Missing required columns: ${missing.join(', ')}`);
+          return;
+        }
+
+        const parsedRows: EngineTelemetry[] = [];
+        const previews: Record<string, string>[] = [];
+
+        for (let i = 1; i < Math.min(lines.length, 601); i++) {
+          const vals = lines[i].split(',').map((v) => v.trim());
+          if (vals.length !== headers.length) {
+            setUploadError(`Row ${i + 1} column count mismatch (${vals.length} vs ${headers.length}).`);
+            return;
+          }
+          const rawObj: Record<string, string> = {};
+          headers.forEach((h, idx) => {
+            rawObj[h] = vals[idx];
+          });
+
+          const check = CsvRowSchema.safeParse(rawObj);
+          if (!check.success) {
+            setUploadError(`Schema validation failed on row ${i + 1}: ${check.error.issues[0]?.message}`);
+            return;
+          }
+
+          if (previews.length < 5) previews.push(rawObj);
+
+          const cht = Number(rawObj.cht_avg ?? rawObj.cht ?? 120);
+          const egt = Number(rawObj.egt_avg ?? rawObj.egt ?? 760);
+          const vib = Number(rawObj.vibration_rms ?? rawObj.vibration ?? 3.1);
+
+          parsedRows.push({
+            timestamp: check.data.timestamp,
+            engine_id: rawObj.engine_id || 'VITRION-TB-01',
+            mission_id: rawObj.mission_id || file.name.replace('.csv', ''),
+            flight_state: 'CRUISE',
+            rpm: check.data.rpm,
+            throttle: Number(rawObj.throttle ?? 65),
+            engine_load: Number(rawObj.engine_load ?? 68),
+            engine_hours: Number(rawObj.engine_hours ?? 142.5),
+            manifold_pressure: Number(rawObj.manifold_pressure ?? 1020),
+            load_estimate: Number(rawObj.engine_load ?? 68),
+            cht_1: Number(rawObj.cht_1 ?? cht),
+            cht_2: Number(rawObj.cht_2 ?? cht),
+            cht_3: Number(rawObj.cht_3 ?? cht),
+            cht_4: Number(rawObj.cht_4 ?? cht),
+            cht_avg: cht,
+            egt_1: Number(rawObj.egt_1 ?? egt),
+            egt_2: Number(rawObj.egt_2 ?? egt),
+            egt_3: Number(rawObj.egt_3 ?? egt),
+            egt_4: Number(rawObj.egt_4 ?? egt),
+            egt_avg: egt,
+            oil_pressure: check.data.oil_pressure,
+            oil_temperature: check.data.oil_temperature,
+            fuel_flow: check.data.fuel_flow,
+            fuel_level: Number(rawObj.fuel_level ?? 110),
+            vibration_rms: vib,
+            vibration_peak: Number(rawObj.vibration_peak ?? vib * 1.4),
+            injection_timing: Number(rawObj.injection_timing ?? 24.5),
+            battery_voltage: check.data.battery_voltage,
+            alternator_current: Number(rawObj.alternator_current ?? 35),
+            altitude: Number(rawObj.altitude ?? 6500),
+            ambient_temperature: Number(rawObj.ambient_temperature ?? 15),
+            ambient_pressure: Number(rawObj.ambient_pressure ?? 850),
+            efficiency: Number(rawObj.efficiency ?? 31),
+            can_frame_id: '0x18FEE400',
+            signal_quality: 96,
+            missing_data_flag: false,
+            validation_status: 'VALID',
+            source_type: 'SYNTHETIC_REPLAY',
+            dataset_version: 'imported-csv',
+            model_version: 'v3.0-vitrion-greybox',
+          });
+        }
+
+        addUploadedDataset(file.name, parsedRows);
+        setPreviewRows(previews);
+        setUploadSuccess(`Validated & imported ${parsedRows.length} rows from "${file.name}" into Historical Replay.`);
+      } catch {
+        setUploadError('Unable to parse CSV file.');
       }
     };
     reader.readAsText(file);
   };
 
-  const handleDownloadSample = () => {
-    const headers = REQUIRED_COLUMNS.join(',');
-    const sampleRows = [
-      '2026-09-20T10:00:00Z,AEGIS-ENG-001,MSN-2026-09,4650,122.4,745.2,4.2,92.1,19.5,3.2,28.2,32.0,24.2,65,6500,18.5,1013,72.4',
-      '2026-09-20T10:00:01Z,AEGIS-ENG-001,MSN-2026-09,4655,122.6,746.0,4.2,92.2,19.6,3.1,28.2,32.1,24.2,65,6500,18.5,1013,72.5',
-      '2026-09-20T10:00:02Z,AEGIS-ENG-001,MSN-2026-09,4648,122.5,745.8,4.1,92.1,19.4,3.3,28.1,31.9,24.2,65,6500,18.5,1013,72.3',
-    ];
-    const csvContent = [headers, ...sampleRows].join('\n');
-    const blob = new Blob([csvContent], { type: 'text/csv' });
+  const downloadSample = () => {
+    const csv = [
+      'timestamp,engine_id,mission_id,rpm,cht,egt,oil_pressure,oil_temperature,fuel_flow,vibration,battery_voltage,alternator_current,injection_timing,throttle,altitude,ambient_temperature,ambient_pressure,engine_load',
+      '2026-09-20T08:00:00Z,VITRION-TB-01,BENCH-SAMPLE,4650,127.0,762.0,4.15,95.5,22.5,3.20,28.2,36.2,25.0,65,6700,8.7,790,68.0',
+      '2026-09-20T08:00:01Z,VITRION-TB-01,BENCH-SAMPLE,4658,127.4,764.1,4.14,95.8,22.6,3.22,28.2,36.1,25.0,65,6700,8.7,790,68.0',
+    ].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'sample_aero_engine_telemetry.csv';
-    link.click();
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'vitrion-sample-telemetry.csv';
+    a.click();
     URL.revokeObjectURL(url);
   };
 
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div className="p-4 rounded-xl bg-[#0c1220] border border-slate-800 flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-lg font-bold text-white tracking-wide flex items-center gap-2">
-            <Database className="w-5 h-5 text-cyan-400" />
-            <span>TELEMETRY DATA MANAGEMENT & CSV INGESTION</span>
-          </h1>
-          <p className="text-xs text-slate-400 mt-1">
-            Import, validate, preview, and map external UAV flight recorder CSV datasets into the digital twin telemetry pipeline.
-          </p>
-        </div>
-
-        <button
-          onClick={handleDownloadSample}
-          className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-mono font-bold bg-cyan-600 hover:bg-cyan-500 text-white shadow transition"
-        >
-          <Download className="w-4 h-4" />
-          <span>Download Sample Dataset</span>
-        </button>
-      </div>
-
-      {/* CSV Upload & Validation Area */}
-      <div className="aerospace-panel p-6 space-y-4">
-        <h3 className="text-xs font-mono font-bold text-slate-300 uppercase">
-          INGEST EXTERNAL TELEMETRY CSV
-        </h3>
-
-        <div className="border-2 border-dashed border-slate-700 hover:border-cyan-500/60 rounded-xl p-6 text-center space-y-3 transition bg-slate-900/40">
-          <Upload className="w-8 h-8 text-cyan-400 mx-auto" />
+      <div className="vitrion-card p-5 flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-3.5">
+          <div className="p-2.5 rounded-xl bg-[#DDF5EC] border border-[#0D9488]/25 text-[#0F766E]">
+            <Database className="w-6 h-6" />
+          </div>
           <div>
-            <label className="cursor-pointer text-sm font-bold text-cyan-400 hover:text-cyan-300 underline">
-              Choose CSV File to Upload
-              <input type="file" accept=".csv" onChange={handleFileUpload} className="hidden" />
-            </label>
-            <p className="text-xs text-slate-400 mt-1">
-              Supports standard 18-column FADEC / black-box flight logs.
+            <h1 className="font-display text-xl font-bold text-[#142F36]">
+              Data Management & Schema-Validated Import
+            </h1>
+            <p className="text-xs text-[#536B73]">
+              Inspect bundled synthetic datasets ({catalog.length} files, {totalRows} rows) or import validated CSV logs directly into Time Machine Replay.
             </p>
           </div>
         </div>
 
-        {/* Validation Feedback */}
-        {uploadStatus === 'SUCCESS' && (
-          <div className="p-3 rounded-lg bg-emerald-950/40 border border-emerald-500/40 text-emerald-300 text-xs flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-            <span>Schema Validated Successfully. All 18 required telemetry parameters present.</span>
+        <button
+          type="button"
+          onClick={downloadSample}
+          className="px-3.5 py-2 rounded-lg text-xs font-mono font-semibold bg-[#142F36] hover:bg-[#0F766E] text-white flex items-center gap-1.5"
+        >
+          <Download className="w-3.5 h-3.5" />
+          <span>Download Sample CSV</span>
+        </button>
+      </div>
+
+      {/* Upload Box */}
+      <div className="vitrion-card p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h2 className="font-display text-sm font-bold text-[#142F36]">
+              Import Telemetry CSV (Zod Schema Validated)
+            </h2>
+            <p className="text-xs text-[#536B73]">
+              Accepts standard 18-column synthetic CSVs (`public/data/*.csv`) or 26-column VITRION telemetry exports.
+            </p>
+          </div>
+          <label className="px-4 py-2 rounded-lg bg-[#0D9488] hover:bg-[#0F766E] text-white text-xs font-semibold cursor-pointer inline-flex items-center gap-2">
+            <Upload className="w-4 h-4" />
+            <span>Select CSV File</span>
+            <input type="file" accept=".csv" onChange={handleFileUpload} className="hidden" />
+          </label>
+        </div>
+
+        {uploadError && (
+          <div className="p-3 rounded-lg bg-[#FEE2E2] border border-[#DC525D]/40 text-xs font-mono text-[#B4232E] flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 shrink-0" />
+            <span>{uploadError}</span>
           </div>
         )}
 
-        {uploadStatus === 'FAILED' && (
-          <div className="p-3 rounded-lg bg-rose-950/40 border border-rose-500/40 text-rose-300 text-xs space-y-1">
-            <div className="flex items-center gap-2 font-bold">
-              <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
-              <span>Validation Error:</span>
-            </div>
-            {validationErrors.map((err, i) => (
-              <p key={i} className="pl-6 font-mono text-[11px]">{err}</p>
-            ))}
+        {uploadSuccess && (
+          <div className="p-3 rounded-lg bg-[#DDF5EC] border border-[#0D9488]/30 text-xs font-mono text-[#0F766E] flex flex-wrap items-center justify-between gap-2">
+            <span className="flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              {uploadSuccess}
+            </span>
+            <Link href="/mission-replay" className="underline font-bold flex items-center gap-1">
+              <span>Open in Time Machine</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </Link>
           </div>
         )}
 
-        {/* Preview of Ingested Rows */}
-        {parsedRows.length > 0 && (
-          <div className="space-y-2 pt-4">
-            <div className="text-xs font-mono text-slate-400 uppercase font-bold">
-              Data Preview (First 5 Rows):
-            </div>
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-[11px] font-mono border border-slate-800">
-                <thead className="bg-slate-900 text-slate-400">
-                  <tr>
-                    {Object.keys(parsedRows[0]).map((k) => (
-                      <th key={k} className="p-2 border-b border-slate-800">{k}</th>
+        {previewRows.length > 0 && (
+          <div className="overflow-x-auto text-[11px] font-mono">
+            <table className="w-full text-left border border-[#DCE5E3]">
+              <thead className="bg-[#F4F7F6] text-[#536B73]">
+                <tr>
+                  {Object.keys(previewRows[0]).slice(0, 8).map((k) => (
+                    <th key={k} className="py-1.5 px-2.5 border-b border-[#DCE5E3]">{k}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {previewRows.map((row, idx) => (
+                  <tr key={idx} className="border-b border-[#DCE5E3]/60">
+                    {Object.values(row).slice(0, 8).map((v, j) => (
+                      <td key={j} className="py-1.5 px-2.5">{v}</td>
                     ))}
                   </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-800">
-                  {parsedRows.map((r, i) => (
-                    <tr key={i} className="hover:bg-slate-800/40">
-                      {Object.values(r).map((v, j) => (
-                        <td key={j} className="p-2 text-slate-300">{v}</td>
-                      ))}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                ))}
+              </tbody>
+            </table>
           </div>
         )}
       </div>
 
-      {/* Database Storage Statistics */}
-      <div className="aerospace-panel p-6 space-y-4">
-        <h3 className="text-xs font-mono font-bold text-slate-300 uppercase">
-          STORED TELEMETRY SAMPLES & DEMO DATASET REPOSITORY
-        </h3>
-
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs font-mono">
-          <div className="bg-slate-900/80 p-3.5 rounded-lg border border-slate-800 space-y-1">
-            <span className="text-slate-400 text-[10px] uppercase">Telemetry Records Cached</span>
-            <div className="text-2xl font-bold text-white">{importedCount.toLocaleString()}</div>
-            <span className="text-[10px] text-emerald-400">Storage status: Active Buffer</span>
-          </div>
-
-          <div className="bg-slate-900/80 p-3.5 rounded-lg border border-slate-800 space-y-1">
-            <span className="text-slate-400 text-[10px] uppercase">Pre-loaded Synthetic Sets</span>
-            <div className="text-2xl font-bold text-cyan-300">6 Sets</div>
-            <span className="text-[10px] text-slate-500">Normal, Degraded, Thermal, Misfire...</span>
-          </div>
-
-          <div className="bg-slate-900/80 p-3.5 rounded-lg border border-slate-800 space-y-1">
-            <span className="text-slate-400 text-[10px] uppercase">Database Persistence Mode</span>
-            <div className="text-2xl font-bold text-amber-400">In-Memory / Local</div>
-            <span className="text-[10px] text-slate-500">PostgreSQL Adapter Ready</span>
-          </div>
+      {/* Bundled Datasets Catalog */}
+      <div className="vitrion-card p-5 space-y-3">
+        <h2 className="font-display text-sm font-bold text-[#142F36]">
+          Bundled Synthetic Datasets (`public/data/`)
+        </h2>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          {catalog.map((item) => (
+            <div key={item.name} className="p-3.5 rounded-xl bg-[#F4F7F6] border border-[#DCE5E3] space-y-1.5">
+              <div className="flex items-center justify-between">
+                <span className="font-mono font-bold text-xs text-[#142F36]">{item.name}</span>
+                <span className="text-[10px] font-mono text-[#0F766E]">{item.rowCount} rows</span>
+              </div>
+              <div className="text-[10px] font-mono text-[#536B73]">
+                {(item.sizeBytes / 1024).toFixed(1)} KB · {item.columns.length} columns
+              </div>
+              <a
+                href={item.url}
+                download
+                className="inline-flex items-center gap-1 text-[11px] font-mono font-semibold text-[#0F766E] hover:underline"
+              >
+                <Download className="w-3 h-3" />
+                <span>Download CSV</span>
+              </a>
+            </div>
+          ))}
         </div>
+
+        {state.uploadedDatasets.length > 0 && (
+          <div className="pt-3 border-t border-[#DCE5E3] text-xs font-mono text-[#536B73]">
+            Session-Imported Datasets: {state.uploadedDatasets.map((d) => `${d.name} (${d.rows.length} rows)`).join(', ')}
+          </div>
+        )}
       </div>
     </div>
   );

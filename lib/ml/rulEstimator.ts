@@ -38,7 +38,7 @@ export function estimateRul(
   let predictedComponent = 'Propulsion Powerplant General Assembly';
   let endOfLifeCriterion = 'Composite health index decay below minimum TBO threshold (40%)';
   let currentIndicator = `Nominal wear trajectory (${rate} pts/hr)`;
-  let dataSource = 'simulated degradation scenario (exponential baseline model)';
+  const dataSource = 'simulated degradation scenario (exponential baseline model)';
   let modelStatus = 'Research prognostic model (calibrated on synthetic aero-piston run-to-failure curves)';
 
   // 1. Component-specific failure criteria mapping based on active fault
